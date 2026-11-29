@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QFrame,
+    QGroupBox,
     QHBoxLayout,
     QGridLayout,
     QInputDialog,
@@ -51,6 +52,7 @@ from app.core.classification_taxonomy import REGISTRY, location_candidates
 from app.core.clothing_taxonomy import clothing_classes, suggested_clothing_tags
 from app.core.classification_eligibility import shared_head_eligible
 from app.core.confidence_verification import model_verified
+from app.core.yolo_registry import legacy_yolo_correction_targets
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +62,7 @@ NAV_ITEMS = [
     ("Body Images", "body_images"), ("Clothing", "clothing"),
     ("Others", "others"), ("Photoshoots", "photoshoots"),
 ]
+
 
 
 class AspectRatioPreview(QLabel):
@@ -105,6 +108,8 @@ class MainWindow(QMainWindow):
         self.analysis_worker = None
         self.normal_export_worker = None
         self._normal_drafts: dict[int, dict] = {}
+        self._normal_body_accessory_selections_by_main_tag: dict[str, list[str]] = {}
+        self._normal_export_selected_ids: set[int] = set()
         self._normal_loaded_proposal_id: int | None = None
         self._normal_gallery_crop_cache: OrderedDict[tuple, QPixmap] = OrderedDict()
         self._normal_gallery_crop_cache_limit = 128
@@ -414,10 +419,27 @@ class MainWindow(QMainWindow):
         detection_layout.addWidget(QLabel("Detection class"))
         self.inspector_class_combo = QComboBox()
         self.inspector_class_combo.setMinimumWidth(220)
+        self.inspector_class_combo.currentIndexChanged.connect(
+            self._update_inspector_class_save_enabled
+        )
         self.inspector_class_button = QPushButton("Save Correction")
         self.inspector_class_button.clicked.connect(self._save_inspector_class_correction)
         detection_layout.addWidget(self.inspector_class_combo)
         detection_layout.addWidget(self.inspector_class_button)
+        self.inspector_class_status = QLabel("")
+        self.inspector_class_status.setObjectName("InspectorClassStatus")
+        self.inspector_class_status.setWordWrap(True)
+        detection_layout.addWidget(self.inspector_class_status)
+        detection_layout.addWidget(QLabel("Source location (Professional Review)"))
+        self.professional_source_location_combo = QComboBox()
+        self.professional_source_location_combo.setAccessibleName("Source Location")
+        self.professional_source_location_combo.addItem("Choose source location", None)
+        for location in REGISTRY["locations"]["canonical_values"]:
+            self.professional_source_location_combo.addItem(location, location)
+        detection_layout.addWidget(self.professional_source_location_combo)
+        self.confirm_source_location_button = QPushButton("Confirm source location")
+        self.confirm_source_location_button.clicked.connect(self._confirm_professional_source_location)
+        detection_layout.addWidget(self.confirm_source_location_button)
         detection_layout.addStretch()
         self.inspector_tabs.addTab(detection_page, "Detection")
         inspector_layout.addWidget(self.inspector_tabs, 1)
@@ -443,10 +465,8 @@ class MainWindow(QMainWindow):
         normal_layout = QVBoxLayout(normal_page)
         normal_layout.setContentsMargins(6, 5, 6, 5)
         normal_layout.setSpacing(6)
-        normal_intro = QLabel("Classify one crop at a time. Select crops only when you are ready to export them.")
-        normal_intro.setObjectName("Subtitle")
-        self.normal_intro = normal_intro
-        normal_layout.addWidget(normal_intro)
+        normal_filter_rows = QVBoxLayout()
+        normal_filter_rows.setSpacing(4)
         normal_filter_row = QHBoxLayout()
         normal_filter_row.setSpacing(8)
         self.normal_category_filter = QComboBox()
@@ -471,6 +491,7 @@ class MainWindow(QMainWindow):
         for label, value in (
             ("Any status", None),
             ("Pending", "pending"),
+            ("Suggested", "suggested"),
             ("Confirmed", "confirmed"),
             ("Invalid", "invalid"),
             ("Exported", "exported"),
@@ -487,144 +508,149 @@ class MainWindow(QMainWindow):
         self.normal_source_filter.addItem("All sources", None)
         self.normal_source_filter.currentIndexChanged.connect(self._refresh_normal_gallery)
         normal_filter_row.addWidget(self.normal_source_filter)
-        normal_filter_row.addStretch()
+        normal_filter_rows.addLayout(normal_filter_row)
+        normal_summary_row = QHBoxLayout()
+        normal_summary_row.setSpacing(8)
         self.normal_source_progress = QLabel("Source progress: checking…")
         self.normal_source_progress.setObjectName("QuietNote")
-        normal_filter_row.addWidget(self.normal_source_progress)
-        self.normal_gallery_count = QLabel("0 suggestions · 0 selected")
+        normal_summary_row.addWidget(self.normal_source_progress)
+        normal_summary_row.addStretch()
+        self.normal_gallery_count = QLabel("0 visible · 0 confirmed · 0 selected for export")
         self.normal_gallery_count.setObjectName("QuietNote")
-        normal_filter_row.addWidget(self.normal_gallery_count)
-        normal_layout.addLayout(normal_filter_row)
+        normal_summary_row.addWidget(self.normal_gallery_count)
+        normal_filter_rows.addLayout(normal_summary_row)
+        normal_layout.addLayout(normal_filter_rows)
 
         normal_splitter = QSplitter(PySide6.QtCore.Qt.Orientation.Horizontal)
         normal_splitter.setChildrenCollapsible(False)
+        normal_navigation_panel = QWidget()
+        normal_navigation_layout = QVBoxLayout(normal_navigation_panel)
+        normal_navigation_layout.setContentsMargins(2, 2, 6, 2)
+        normal_navigation_layout.setSpacing(5)
+        navigation_heading = QLabel("CROP NAVIGATION")
+        navigation_heading.setObjectName("SectionHeading")
+        normal_navigation_layout.addWidget(navigation_heading)
+        self.normal_gallery_position = QLabel("No crop selected")
+        self.normal_gallery_position.setObjectName("QuietNote")
+        normal_navigation_layout.addWidget(self.normal_gallery_position)
+        self.normal_select_all_button = QPushButton("Select confirmed for export")
+        self.normal_select_all_button.clicked.connect(self._select_all_normal_crops)
+        normal_navigation_layout.addWidget(self.normal_select_all_button)
+        export_selection_hint = QLabel("Check a confirmed crop to queue it for user-facing export.")
+        export_selection_hint.setObjectName("QuietNote")
+        export_selection_hint.setWordWrap(True)
+        normal_navigation_layout.addWidget(export_selection_hint)
         self.normal_gallery = QListWidget()
         self.normal_gallery.setObjectName("NormalCropGallery")
-        self.normal_gallery.setMinimumWidth(150)
-        self.normal_gallery.setViewMode(QListWidget.ViewMode.IconMode)
+        self.normal_gallery.setMinimumWidth(185)
+        self.normal_gallery.setViewMode(QListWidget.ViewMode.ListMode)
         self.normal_gallery.setResizeMode(QListWidget.ResizeMode.Adjust)
         self.normal_gallery.setMovement(QListWidget.Movement.Static)
-        self.normal_gallery.setWrapping(True)
-        self.normal_gallery.setSpacing(7)
-        self.normal_gallery.setIconSize(PySide6.QtCore.QSize(88, 68))
-        self.normal_gallery.setGridSize(PySide6.QtCore.QSize(118, 112))
-        self.normal_gallery.setSelectionMode(QListWidget.SelectionMode.ExtendedSelection)
+        self.normal_gallery.setSpacing(4)
+        self.normal_gallery.setWordWrap(True)
+        self.normal_gallery.setIconSize(PySide6.QtCore.QSize(82, 62))
+        self.normal_gallery.setSelectionMode(QListWidget.SelectionMode.SingleSelection)
         self.normal_gallery.currentItemChanged.connect(self._normal_selection_changed)
-        self.normal_gallery.itemSelectionChanged.connect(self._normal_item_changed)
+        self.normal_gallery.itemChanged.connect(self._normal_export_selection_changed)
         self.normal_gallery.verticalScrollBar().valueChanged.connect(
             self._schedule_visible_normal_thumbnails)
-        normal_splitter.addWidget(self.normal_gallery)
-        normal_detail = QWidget()
-        self.normal_detail_panel = normal_detail
-        normal_detail_layout = QVBoxLayout(normal_detail)
-        normal_detail_layout.setContentsMargins(8, 4, 4, 4)
-        normal_detail_layout.setSpacing(6)
-        self.normal_detail_splitter = QSplitter(PySide6.QtCore.Qt.Orientation.Vertical)
-        self.normal_detail_splitter.setChildrenCollapsible(False)
+        normal_navigation_layout.addWidget(self.normal_gallery, 1)
+        navigation_margins = normal_navigation_layout.contentsMargins()
+        normal_navigation_panel.setMinimumWidth(
+            self.normal_gallery.minimumWidth()
+            + navigation_margins.left() + navigation_margins.right())
+        normal_navigation_panel.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+        normal_splitter.addWidget(normal_navigation_panel)
+
         preview_panel = QWidget()
-        preview_panel.setMinimumHeight(150)
-        preview_panel.setMinimumWidth(400)
+        preview_panel.setMinimumHeight(180)
+        preview_panel.setMinimumWidth(300)
         self.normal_preview_panel = preview_panel
         preview_panel_layout = QVBoxLayout(preview_panel)
-        preview_panel_layout.setContentsMargins(0, 0, 0, 0)
-        preview_panel_layout.setSpacing(4)
-        preview_panel_layout.addWidget(QLabel("SELECTED CROP"))
-        self.normal_review_card = QFrame()
-        self.normal_review_card.setObjectName("NormalReviewCard")
-        review_card_layout = QVBoxLayout(self.normal_review_card)
-        review_card_layout.setContentsMargins(8, 6, 8, 6)
-        review_card_layout.setSpacing(3)
-        self.normal_detection_review = QLabel("Detection: select a crop")
-        self.normal_detection_review.setObjectName("ReviewCardTitle")
-        self.normal_detection_review.setWordWrap(True)
-        review_card_layout.addWidget(self.normal_detection_review)
-        self.normal_crop_freshness = QLabel("Crop freshness: unavailable")
-        self.normal_crop_freshness.setObjectName("QuietNote")
-        self.normal_crop_freshness.setWordWrap(True)
-        review_card_layout.addWidget(self.normal_crop_freshness)
-        suggestion_row = QHBoxLayout()
-        suggestion_row.setSpacing(8)
-        self.normal_suggestion_label = QLabel("Suggested Final Tag: none")
-        self.normal_suggestion_label.setObjectName("SuggestionNote")
-        self.normal_suggestion_label.setWordWrap(True)
-        suggestion_row.addWidget(self.normal_suggestion_label, 2)
-        self.normal_suggestion_approve = QPushButton("Approve")
-        self.normal_suggestion_reject = QPushButton("Reject")
-        self.normal_suggestion_approve.clicked.connect(self._approve_normal_suggestion)
-        self.normal_suggestion_reject.clicked.connect(self._reject_normal_suggestion)
-        suggestion_row.addWidget(self.normal_suggestion_approve)
-        suggestion_row.addWidget(self.normal_suggestion_reject)
-        review_card_layout.addLayout(suggestion_row)
-        self.normal_suggestion_status = QLabel("No model suggestion")
-        self.normal_suggestion_status.setObjectName("QuietNote")
-        self.normal_suggestion_status.setWordWrap(True)
-        review_card_layout.addWidget(self.normal_suggestion_status)
-        review_action_row = QHBoxLayout()
-        self.normal_needs_correction = QPushButton("Needs YOLO Correction")
-        self.normal_mark_invalid = QPushButton("Mark Crop Invalid")
-        self.normal_source_context = QPushButton("Show Source Context")
-        self.normal_needs_correction.clicked.connect(self._open_normal_in_professional_review)
-        self.normal_mark_invalid.clicked.connect(self._mark_current_normal_crop_invalid)
-        self.normal_source_context.setCheckable(True)
-        self.normal_source_context.clicked.connect(self._toggle_normal_source_context)
-        review_action_row.addWidget(self.normal_needs_correction)
-        review_action_row.addWidget(self.normal_mark_invalid)
-        review_action_row.addWidget(self.normal_source_context)
-        review_action_row.addStretch()
-        review_card_layout.addLayout(review_action_row)
-        preview_panel_layout.addWidget(self.normal_review_card)
+        preview_panel_layout.setContentsMargins(4, 2, 4, 2)
+        preview_panel_layout.setSpacing(6)
+        preview_heading = QLabel("SELECTED CROP")
+        preview_heading.setObjectName("SectionHeading")
+        preview_panel_layout.addWidget(preview_heading)
         self.normal_preview = AspectRatioPreview("Choose a crop suggestion")
         self.normal_preview.setObjectName("NormalImagePreview")
         self.normal_preview.setMinimumSize(0, 0)
         self._normal_crop_pixmap = QPixmap()
         preview_panel_layout.addWidget(self.normal_preview, 1)
-        self.normal_detail_splitter.addWidget(preview_panel)
 
         normal_form_scroll = QScrollArea()
         normal_form_scroll.setObjectName("NormalClassificationScroll")
         normal_form_scroll.setWidgetResizable(True)
         normal_form_scroll.setFrameShape(QFrame.Shape.NoFrame)
         normal_form_scroll.setMinimumHeight(90)
-        normal_form_scroll.setMinimumWidth(260)
+        normal_form_scroll.setMinimumWidth(320)
+        normal_form_scroll.setHorizontalScrollBarPolicy(
+            PySide6.QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         normal_form = QWidget()
+        self.normal_form_scroll = normal_form_scroll
         normal_form_layout = QVBoxLayout(normal_form)
-        normal_form_layout.setContentsMargins(0, 0, 4, 0)
-        normal_form_layout.setSpacing(7)
+        normal_form_layout.setContentsMargins(4, 2, 6, 2)
+        normal_form_layout.setSpacing(8)
         normal_form_scroll.setWidget(normal_form)
-        self.normal_detail_splitter.addWidget(normal_form_scroll)
-        self.normal_detail_splitter.setStretchFactor(0, 3)
-        self.normal_detail_splitter.setStretchFactor(1, 2)
-        self.normal_detail_splitter.setSizes([280, 350])
-        normal_detail_layout.addWidget(self.normal_detail_splitter, 1)
 
+        detection_heading = QLabel("DETECTION AND CROP")
+        detection_heading.setObjectName("SectionHeading")
+        normal_form_layout.addWidget(detection_heading)
         self.normal_details = QLabel("Select a crop to inspect it.")
         self.normal_details.setObjectName("QuietNote")
         self.normal_details.setWordWrap(True)
         normal_form_layout.addWidget(self.normal_details)
-        output_heading = QLabel("OUTPUT CATEGORY")
-        output_heading.setObjectName("SectionHeading")
-        self.normal_output_heading = output_heading
-        normal_form_layout.addWidget(output_heading)
+        crop_actions_heading = QLabel("CROP ACTIONS")
+        crop_actions_heading.setObjectName("SectionHeading")
+        normal_form_layout.addWidget(crop_actions_heading)
+        self.normal_mark_invalid = QPushButton("Mark Crop Invalid")
+        self.normal_source_context = QPushButton("Show Source Context")
+        self.normal_mark_invalid.clicked.connect(self._mark_current_normal_crop_invalid)
+        self.normal_source_context.setCheckable(True)
+        self.normal_source_context.clicked.connect(self._toggle_normal_source_context)
+        normal_form_layout.addWidget(self.normal_mark_invalid)
+        normal_form_layout.addWidget(self.normal_source_context)
+        self.normal_decision_state = QLabel("No crop selected · Human confirmation required")
+        self.normal_decision_state.setObjectName("QuietNote")
+        self.normal_decision_state.setWordWrap(True)
+        normal_form_layout.addWidget(self.normal_decision_state)
+
+        self.normal_human_classification_group = QGroupBox("Human Classification")
+        self.normal_human_classification_group.setObjectName("NormalHumanClassification")
+        human_classification_layout = QVBoxLayout(self.normal_human_classification_group)
+        human_classification_layout.setContentsMargins(10, 12, 10, 10)
+        human_classification_layout.setSpacing(8)
         category_row = QVBoxLayout()
-        category_row.addWidget(QLabel("Output category"))
+        self.normal_output_heading = QLabel("Output Category")
+        category_row.addWidget(self.normal_output_heading)
         self.normal_assign_category = QComboBox()
         self.normal_assign_category.addItem("Choose category", None)
         for value, label in (("fullbody", "Fullbody"), ("body_images", "Body Images"),
                              ("clothing", "Clothing"), ("invalid", "Invalid · wrong result")):
             self.normal_assign_category.addItem(label, value)
+        self.normal_assign_category.setAccessibleName("Output Category")
         category_row.addWidget(self.normal_assign_category)
-        normal_form_layout.addLayout(category_row)
-        self.normal_body_tag_row = QWidget()
+        self.normal_category_mismatch = QLabel()
+        self.normal_category_mismatch.setObjectName("SuggestionNote")
+        self.normal_category_mismatch.setWordWrap(True)
+        self.normal_category_mismatch.setVisible(False)
+        category_row.addWidget(self.normal_category_mismatch)
+        self.normal_category_row = QWidget()
+        self.normal_category_row.setLayout(category_row)
+        human_classification_layout.addWidget(self.normal_category_row)
+        self.normal_body_tag_row = QWidget(self.normal_human_classification_group)
         body_tag_layout = QVBoxLayout(self.normal_body_tag_row)
         body_tag_layout.setContentsMargins(0, 0, 0, 0)
-        body_tag_layout.addWidget(QLabel("Main tag"))
+        self.normal_body_tag_heading = QLabel("Main Tag")
+        body_tag_layout.addWidget(self.normal_body_tag_heading)
         self.normal_body_tag = QComboBox()
         self.normal_body_tag.setCurrentIndex(-1)
+        self.normal_body_tag.setAccessibleName("Main Tag")
         self.normal_body_tag.currentIndexChanged.connect(self._normal_category_choice_changed)
         body_tag_layout.addWidget(self.normal_body_tag)
-        self.normal_body_tag_row.setVisible(True)
-        normal_form_layout.addWidget(self.normal_body_tag_row)
-        self.normal_clothing_broad_row = QWidget()
+        human_classification_layout.addWidget(self.normal_body_tag_row)
+        self.normal_clothing_broad_row = QWidget(self.normal_human_classification_group)
         broad_layout = QVBoxLayout(self.normal_clothing_broad_row)
         broad_layout.setContentsMargins(0, 0, 0, 0)
         broad_layout.addWidget(QLabel("Broad Clothing group"))
@@ -635,8 +661,8 @@ class MainWindow(QMainWindow):
         self.normal_clothing_broad.currentIndexChanged.connect(self._normal_clothing_broad_changed)
         broad_layout.addWidget(self.normal_clothing_broad)
         self.normal_clothing_broad_row.setVisible(False)
-        normal_form_layout.addWidget(self.normal_clothing_broad_row)
-        self.normal_clothing_cover_row = QWidget()
+        human_classification_layout.addWidget(self.normal_clothing_broad_row)
+        self.normal_clothing_cover_row = QWidget(self.normal_human_classification_group)
         cover_layout = QVBoxLayout(self.normal_clothing_cover_row)
         cover_layout.setContentsMargins(0, 0, 0, 0)
         cover_layout.addWidget(QLabel("Guide cover area"))
@@ -645,115 +671,99 @@ class MainWindow(QMainWindow):
         self.normal_clothing_cover_area.currentIndexChanged.connect(self._normal_clothing_cover_changed)
         cover_layout.addWidget(self.normal_clothing_cover_area)
         self.normal_clothing_cover_row.setVisible(False)
-        normal_form_layout.addWidget(self.normal_clothing_cover_row)
+        human_classification_layout.addWidget(self.normal_clothing_cover_row)
         self.normal_clothing_suggestion = QLabel("Broad model output is a suggestion; confirm the human-selected group.")
         self.normal_clothing_suggestion.setObjectName("SuggestionNote")
         self.normal_clothing_suggestion.setWordWrap(True)
         self.normal_clothing_suggestion.setVisible(False)
-        normal_form_layout.addWidget(self.normal_clothing_suggestion)
-        tags_heading = QLabel("HUMAN-SELECTED TAGS")
-        tags_heading.setObjectName("SectionHeading")
-        self.normal_tags_heading = tags_heading
-        normal_form_layout.addWidget(tags_heading)
+        human_classification_layout.addWidget(self.normal_clothing_suggestion)
         state_row = QVBoxLayout()
-        state_row.addWidget(QLabel("Fullbody state"))
+        state_row.addWidget(QLabel("Legacy Fullbody state"))
         self.normal_fullbody_state = QComboBox()
         self.normal_fullbody_state.addItem("Choose state", None)
         for state in ("clothed", "topless", "bottomless"):
             self.normal_fullbody_state.addItem(state.title(), state)
-        self.normal_fullbody_state.currentIndexChanged.connect(self._normal_category_choice_changed)
         state_row.addWidget(self.normal_fullbody_state)
         self.normal_state_row = QWidget()
         self.normal_state_row.setLayout(state_row)
         self.normal_state_row.setVisible(False)
-        normal_form_layout.addWidget(self.normal_state_row)
-        self.normal_fullbody_cnn_target = QComboBox()
-        self.normal_fullbody_cnn_target.addItem("Use confirmed Fullbody state", None)
-        for value in ("clothed", "topless", "bottomless", "bra", "panty"):
-            self.normal_fullbody_cnn_target.addItem(value, value)
-        self.normal_fullbody_cnn_row = QWidget()
-        fullbody_target_layout = QVBoxLayout(self.normal_fullbody_cnn_row)
-        fullbody_target_layout.setContentsMargins(0, 0, 0, 0)
-        fullbody_target_layout.addWidget(QLabel("Fullbody CNN target"))
-        fullbody_target_layout.addWidget(self.normal_fullbody_cnn_target)
-        normal_form_layout.addWidget(self.normal_fullbody_cnn_row)
-        self.normal_fullbody_cnn_target.currentIndexChanged.connect(self._normal_category_choice_changed)
-        self.normal_body_cum = QCheckBox("Cum detected")
-        self.normal_body_cum.setTristate(True)
-        self.normal_body_cum.setToolTip("Unchecked = evaluated absent; checked = present; partly checked = pending.")
-        self.normal_body_accessory = QCheckBox("Accessory detected")
-        self.normal_body_accessory.setTristate(True)
-        self.normal_body_accessory.setToolTip("Unchecked = evaluated absent; checked = present; partly checked = pending.")
-        self.normal_body_completed = QCheckBox("Mark both decisions complete")
-        self.normal_body_completed.setToolTip("Do not check for pending; keep partial decisions evaluated independently.")
-        self.normal_body_cnn_row = QWidget()
-        body_target_layout = QVBoxLayout(self.normal_body_cnn_row)
-        body_target_layout.setContentsMargins(0, 0, 0, 0)
-        body_target_layout.addWidget(QLabel("Body Images binary targets"))
-        body_target_layout.addWidget(self.normal_body_cum)
-        body_target_layout.addWidget(self.normal_body_accessory)
-        body_target_layout.addWidget(self.normal_body_completed)
-        normal_form_layout.addWidget(self.normal_body_cnn_row)
-        self.normal_body_cum.stateChanged.connect(self._normal_category_choice_changed)
-        self.normal_body_accessory.stateChanged.connect(self._normal_category_choice_changed)
-        self.normal_body_completed.stateChanged.connect(self._normal_category_choice_changed)
-        self.normal_arousal_target = QComboBox()
-        self.normal_arousal_target.addItem("No Arousal target", None)
-        for value in ("aroused", "edging"):
-            self.normal_arousal_target.addItem(value.title(), value)
-        self.normal_corruption_target = QComboBox()
-        self.normal_corruption_target.addItem("No Corruption CNN target", None)
-        for value in ("conservative", "slut", "whore", "u_whore"):
-            label = "Ultimate Whore · u_whore" if value == "u_whore" else value.title()
-            self.normal_corruption_target.addItem(label, value)
-        shared_target_row = QVBoxLayout()
-        shared_target_row.setContentsMargins(0, 0, 0, 0)
-        shared_target_row.setSpacing(7)
-        self.normal_arousal_target_label = QLabel("Arousal CNN target")
-        shared_target_row.addWidget(self.normal_arousal_target_label)
-        shared_target_row.addWidget(self.normal_arousal_target)
-        self.normal_corruption_target_label = QLabel("Corruption CNN target")
-        shared_target_row.addWidget(self.normal_corruption_target_label)
-        shared_target_row.addWidget(self.normal_corruption_target)
-        self.normal_shared_target_row = QWidget()
-        self.normal_shared_target_row.setLayout(shared_target_row)
-        normal_form_layout.addWidget(self.normal_shared_target_row)
-        self.normal_arousal_target.currentIndexChanged.connect(self._normal_category_choice_changed)
-        self.normal_corruption_target.currentIndexChanged.connect(self._normal_category_choice_changed)
+        human_classification_layout.addWidget(self.normal_state_row)
         self.normal_subtags = QListWidget()
-        self.normal_subtags.setMaximumHeight(88)
+        self.normal_subtags.setMinimumHeight(68)
+        self.normal_subtags.setMaximumHeight(104)
         self.normal_subtags.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection)
-        self.normal_subtags.setToolTip("Select one or more human-selected tags. Model output is shown separately as evidence.")
+        self.normal_subtags.setToolTip("Select applicable human-selected tags for this category.")
         self.normal_subtags.itemSelectionChanged.connect(self._normal_category_choice_changed)
-        subtags_panel = QWidget()
-        subtags_layout = QVBoxLayout(subtags_panel)
+        self.normal_subtags_panel = QWidget(self.normal_human_classification_group)
+        subtags_layout = QVBoxLayout(self.normal_subtags_panel)
         subtags_layout.setContentsMargins(0, 0, 0, 0)
-        subtags_layout.addWidget(QLabel("Human-selected subtags"))
+        self.normal_subtags_heading = QLabel("Human-selected tags")
+        subtags_layout.addWidget(self.normal_subtags_heading)
         subtags_layout.addWidget(self.normal_subtags)
+        human_classification_layout.addWidget(self.normal_subtags_panel)
+
+        self.normal_body_accessories = QListWidget()
+        self.normal_body_accessories.setObjectName("NormalBodyAccessories")
+        self.normal_body_accessories.setMinimumHeight(68)
+        self.normal_body_accessories.setMaximumHeight(104)
+        self.normal_body_accessories.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection)
+        self.normal_body_accessories.setAccessibleName("Body Accessories")
+        self.normal_body_accessories.setToolTip(
+            "Select zero or more approved Body Accessories tags for the chosen Body Images main tag.")
+        self.normal_body_accessories.itemSelectionChanged.connect(self._normal_category_choice_changed)
+        self.normal_body_accessories_panel = QWidget(self.normal_human_classification_group)
+        accessories_layout = QVBoxLayout(self.normal_body_accessories_panel)
+        accessories_layout.setContentsMargins(0, 0, 0, 0)
+        self.normal_body_accessories_heading = QLabel("Body Accessories")
+        accessories_layout.addWidget(self.normal_body_accessories_heading)
+        accessories_layout.addWidget(self.normal_body_accessories)
+        human_classification_layout.addWidget(self.normal_body_accessories_panel)
+
+        self.normal_arousal_states = QListWidget()
+        self.normal_arousal_states.setObjectName("NormalArousalStates")
+        self.normal_arousal_states.setMinimumHeight(52)
+        self.normal_arousal_states.setMaximumHeight(72)
+        self.normal_arousal_states.setVerticalScrollBarPolicy(PySide6.QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.normal_arousal_states.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.normal_arousal_states.setAccessibleName("Arousal State")
+        for value, label in (("aroused", "Aroused"), ("edging", "Edging")):
+            item = QListWidgetItem(label)
+            item.setData(PySide6.QtCore.Qt.ItemDataRole.UserRole, value)
+            self.normal_arousal_states.addItem(item)
+        self.normal_arousal_states.itemSelectionChanged.connect(self._normal_category_choice_changed)
+        self.normal_arousal_panel = QWidget(self.normal_human_classification_group)
+        arousal_layout = QVBoxLayout(self.normal_arousal_panel)
+        arousal_layout.setContentsMargins(0, 0, 0, 0)
+        arousal_layout.addWidget(QLabel("Arousal State"))
+        arousal_layout.addWidget(self.normal_arousal_states)
+        self.normal_arousal_panel.setVisible(False)
+        human_classification_layout.addWidget(self.normal_arousal_panel)
+
         self.normal_corruption_states = QListWidget()
         self.normal_corruption_states.setObjectName("NormalCorruptionStates")
         self.normal_corruption_states.setMaximumHeight(72)
         self.normal_corruption_states.setVerticalScrollBarPolicy(PySide6.QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        self.normal_corruption_states.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection)
+        self.normal_corruption_states.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.normal_corruption_states.setAccessibleName("Corruption State")
         self.normal_corruption_states.setToolTip("Select only the corruption states that apply to this crop.")
         self.normal_corruption_states.itemSelectionChanged.connect(self._normal_category_choice_changed)
-        corruption_panel = QWidget()
-        corruption_layout = QVBoxLayout(corruption_panel)
+        self.normal_corruption_panel = QWidget(self.normal_human_classification_group)
+        corruption_layout = QVBoxLayout(self.normal_corruption_panel)
         corruption_layout.setContentsMargins(0, 0, 0, 0)
-        corruption_layout.addWidget(QLabel("Corruption states"))
+        corruption_layout.addWidget(QLabel("Corruption State"))
         corruption_layout.addWidget(self.normal_corruption_states)
-        corruption_panel.setVisible(False)
-        tag_selectors = QHBoxLayout()
-        tag_selectors.setSpacing(8)
-        tag_selectors.addWidget(subtags_panel, 2)
-        tag_selectors.addWidget(corruption_panel, 1)
-        normal_form_layout.addLayout(tag_selectors)
+        self.normal_corruption_panel.setVisible(False)
+        human_classification_layout.addWidget(self.normal_corruption_panel)
+
         location_row = QVBoxLayout()
-        location_row.addWidget(QLabel("Location"))
+        self.normal_location_heading = QLabel("Locations")
+        location_row.addWidget(self.normal_location_heading)
         self.normal_location = QListWidget()
-        self.normal_location.setMaximumHeight(70)
+        self.normal_location.setMinimumHeight(68)
+        self.normal_location.setMaximumHeight(96)
         self.normal_location.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.normal_location.setToolTip("Scroll the canonical locations and select one optional value.")
+        self.normal_location.setAccessibleName("Locations")
+        self.normal_location.setToolTip("Choose one optional location from the canonical values.")
         none_location = QListWidgetItem("No location")
         none_location.setData(PySide6.QtCore.Qt.ItemDataRole.UserRole, None)
         self.normal_location.addItem(none_location)
@@ -763,23 +773,45 @@ class MainWindow(QMainWindow):
             self.normal_location.addItem(item)
         self.normal_location.itemSelectionChanged.connect(self._normal_category_choice_changed)
         location_row.addWidget(self.normal_location)
-        self.normal_location_row = QWidget()
+        self.normal_location_row = QWidget(self.normal_human_classification_group)
         self.normal_location_row.setLayout(location_row)
-        normal_form_layout.addWidget(self.normal_location_row)
+        human_classification_layout.addWidget(self.normal_location_row)
         self.normal_location_suggestions = QLabel("Location choices are human-selected.")
         self.normal_location_suggestions.setObjectName("SuggestionNote")
         self.normal_location_suggestions.setWordWrap(True)
-        normal_form_layout.addWidget(self.normal_location_suggestions)
-        export_heading = QLabel("EXPORT PREVIEW")
+        human_classification_layout.addWidget(self.normal_location_suggestions)
+        for field in (
+            self.normal_subtags_panel,
+            self.normal_body_accessories_panel,
+            self.normal_corruption_panel,
+            self.normal_location_row,
+            self.normal_location_suggestions,
+        ):
+            human_classification_layout.removeWidget(field)
+        human_classification_layout.addWidget(self.normal_location_row)
+        human_classification_layout.addWidget(self.normal_location_suggestions)
+        human_classification_layout.addWidget(self.normal_body_accessories_panel)
+        human_classification_layout.addWidget(self.normal_subtags_panel)
+        human_classification_layout.addWidget(self.normal_corruption_panel)
+        normal_form_layout.addWidget(self.normal_human_classification_group)
+        review_heading = QLabel("CONFIRMATION AND TRAINING")
+        review_heading.setObjectName("SectionHeading")
+        normal_form_layout.addWidget(review_heading)
+        export_heading = QLabel("USER-FACING EXPORT")
         export_heading.setObjectName("SectionHeading")
         self.normal_export_heading = export_heading
         normal_form_layout.addWidget(export_heading)
+        self.normal_export_selection_state = QLabel(
+            "Not selected · confirm the classification, then check the crop in navigation.")
+        self.normal_export_selection_state.setObjectName("QuietNote")
+        self.normal_export_selection_state.setWordWrap(True)
+        normal_form_layout.addWidget(self.normal_export_selection_state)
         self.normal_filename_preview = QLabel("Filename preview: select a crop and category.")
         self.normal_filename_preview.setObjectName("FilenamePreview")
         self.normal_filename_preview.setWordWrap(True)
         normal_form_layout.addWidget(self.normal_filename_preview)
         self.normal_assign_category.currentIndexChanged.connect(self._normal_category_changed)
-        self.normal_apply_category_button = QPushButton("Confirm classification & Next")
+        self.normal_apply_category_button = QPushButton("Confirm classification")
         self.normal_apply_category_button.setObjectName("PrimaryButton")
         self.normal_apply_category_button.clicked.connect(self._confirm_current_normal_crop)
         self.normal_apply_category_button.setEnabled(False)
@@ -792,21 +824,18 @@ class MainWindow(QMainWindow):
         preview_nav.addWidget(self.normal_apply_category_button)
         preview_nav.addWidget(self.normal_next_button)
         preview_panel_layout.addLayout(preview_nav)
-        self.normal_detail_panel = preview_panel
         normal_splitter.addWidget(preview_panel)
         normal_splitter.addWidget(normal_form_scroll)
         self.normal_splitter = normal_splitter
-        normal_splitter.setSizes([220, 720, 390])
-        normal_splitter.setStretchFactor(0, 1)
-        normal_splitter.setStretchFactor(1, 3)
-        normal_splitter.setStretchFactor(2, 2)
+        normal_splitter.setSizes([220, 400, 320])
+        normal_splitter.setStretchFactor(0, 0)
+        normal_splitter.setStretchFactor(1, 4)
+        normal_splitter.setStretchFactor(2, 3)
         normal_layout.addWidget(normal_splitter, 1)
 
         normal_actions = QHBoxLayout()
-        self.normal_select_all_button = QPushButton("Select all visible")
-        self.normal_select_all_button.clicked.connect(self._select_all_normal_crops)
         self.normal_remove_background_check = QCheckBox(
-            "Background removal required: Fullbody, Portrait, T-Portrait"
+            "Background removal for Fullbody, Portrait, T-Portrait"
         )
         self.normal_remove_background_check.setChecked(True)
         self.normal_remove_background_check.setEnabled(False)
@@ -824,7 +853,6 @@ class MainWindow(QMainWindow):
         self.normal_discard_draft_button = QPushButton("Discard draft")
         self.normal_discard_draft_button.setEnabled(False)
         self.normal_discard_draft_button.clicked.connect(self._discard_current_normal_draft)
-        normal_actions.addWidget(self.normal_select_all_button)
         normal_actions.addWidget(self.normal_remove_background_check)
         normal_actions.addStretch()
         normal_actions.addWidget(self.normal_discard_draft_button)
@@ -897,13 +925,19 @@ class MainWindow(QMainWindow):
             #ImagePreview { background: #0c1016; border: 1px solid #303a49; border-radius: 8px; }
             #NormalCropGallery::item {
                 background: #202835; border: 1px solid #303b4a; border-radius: 8px;
-                padding: 5px; color: #e6e9ef;
+                padding: 6px; color: #e6e9ef;
             }
-            #NormalCropGallery::item:selected { border: 2px solid #728cff; background: #27344a; }
+            #NormalCropGallery::item:selected {
+                border: 2px solid #728cff; background: #27344a; color: #ffffff;
+            }
+            #NormalCropGallery::indicator {
+                width: 16px; height: 16px; border: 1px solid #68778c;
+                border-radius: 4px; background: #11151c;
+            }
+            #NormalCropGallery::indicator:checked {
+                border-color: #728cff; background: #4f6df5;
+            }
             #NormalImagePreview { background: #0c1016; border: 1px solid #303a49; border-radius: 8px; }
-            #NormalReviewCard {
-                background: #202835; border: 1px solid #394458; border-radius: 8px;
-            }
             #ReviewCardTitle { color: #edf1f7; font-weight: 700; }
             #DetailsText { color: #c5ccd7; }
             QProgressBar {
@@ -1009,7 +1043,7 @@ class MainWindow(QMainWindow):
         )
 
     def _update_normal_position(self) -> None:
-        if not hasattr(self, "normal_gallery_count"):
+        if not hasattr(self, "normal_gallery_position"):
             return
         current = self.normal_gallery.currentRow()
         visible_rows = [
@@ -1018,32 +1052,41 @@ class MainWindow(QMainWindow):
         ]
         if visible_rows:
             position = visible_rows.index(current) + 1 if current in visible_rows else 0
-            self.normal_gallery_count.setText(
-                f"Proposal {position} of {len(visible_rows)} · "
-                f"{self._selected_normal_crop_count()} selected"
-            )
+            text = (f"Proposal {position} of {len(visible_rows)}"
+                    if position else f"{len(visible_rows)} proposals · choose one")
+            self.normal_gallery_position.setText(text)
         else:
-            self.normal_gallery_count.setText("0 proposals · 0 selected")
+            self.normal_gallery_position.setText("No crops match these filters")
+        self.normal_previous_button.setEnabled(current > 0)
+        self.normal_next_button.setEnabled(current >= 0 and current < len(visible_rows) - 1)
 
     def _refresh_normal_gallery(self, *_):
         if not hasattr(self, "normal_gallery"):
             return
-        selected_ids = {
-            int(self.normal_gallery.item(index).data(PySide6.QtCore.Qt.ItemDataRole.UserRole)["id"])
-            for index in range(self.normal_gallery.count())
-            if self.normal_gallery.item(index).data(PySide6.QtCore.Qt.ItemDataRole.UserRole)
-            and self.normal_gallery.item(index).isSelected()
-        }
         current_item = self.normal_gallery.currentItem()
         current_id = (int(current_item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole)["id"])
                       if current_item and current_item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole) else None)
+        if current_item and self._normal_loaded_proposal_id == current_id:
+            if self._normal_draft_debounce.isActive():
+                self._persist_normal_draft(current_item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole))
+                self._normal_draft_debounce.stop()
+            else:
+                self._capture_normal_draft(current_item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole))
         self.normal_gallery.blockSignals(True)
         self.normal_gallery.clear()
         category_filter = self.normal_category_filter.currentData()
         folder_text = self.folder_edit.text().strip()
         folder = Path(folder_text).resolve() if folder_text else None
-        rows = self.database.normal_crop_records(folder=folder)
-        all_rows = list(rows)
+        all_rows = self.database.normal_crop_records(folder=folder)
+        rows = list(all_rows)
+        draft_ids = set(self.database.normal_processing_draft_ids())
+        draft_ids.update(int(proposal_id) for proposal_id in self._normal_drafts)
+        eligible_export_ids = {
+            int(row["id"]) for row in all_rows
+            if row.get("normal_confirmed") and not row.get("normal_is_invalid")
+            and row.get("crop_fresh")
+        }
+        self._normal_export_selected_ids.intersection_update(eligible_export_ids)
         source_filter_id = self.normal_source_filter.currentData()
         sources = {}
         for row in all_rows:
@@ -1076,6 +1119,9 @@ class MainWindow(QMainWindow):
         elif status_filter == "pending":
             rows = [row for row in rows if not row.get("normal_confirmed")
                     and not row.get("normal_is_invalid")]
+        elif status_filter == "suggested":
+            rows = [row for row in rows if not row.get("normal_confirmed")
+                    and not row.get("normal_is_invalid") and row.get("cnn_class_name")]
         elif status_filter == "invalid":
             rows = [row for row in rows if bool(row.get("normal_is_invalid"))]
         elif status_filter == "exported":
@@ -1083,37 +1129,56 @@ class MainWindow(QMainWindow):
         elif status_filter == "stale":
             rows = [row for row in rows if row.get("normal_export_status") == "stale"]
         elif status_filter == "draft":
-            draft_ids = set(self.database.normal_processing_draft_ids())
-            draft_ids.update(int(proposal_id) for proposal_id in self._normal_drafts)
             rows = [row for row in rows if int(row["id"]) in draft_ids]
         elif status_filter == "needs_category":
             rows = [row for row in rows if not row.get("category")]
+        if status_filter != "invalid":
+            rows = [row for row in rows if not row.get("normal_is_invalid")]
         for row in rows:
             category = row.get("category")
             label = category.replace("_", " ").title() if category else "Choose category"
             confirmed = bool(row.get("normal_confirmed"))
-            classification_status = ("Invalid · excluded from training" if row.get("normal_is_invalid") else
-                                     "Confirmed" if confirmed else
-                                      "Draft" if int(row["id"]) in self._normal_drafts else "Not confirmed")
+            proposal_id = int(row["id"])
+            has_draft = proposal_id in draft_ids
+            suggestion = str(row.get("cnn_class_name") or "").strip()
+            classification_status = (
+                "Invalid · excluded from training" if row.get("normal_is_invalid") else
+                "Confirmed" if confirmed else
+                f"Draft · suggestion: {suggestion}" if has_draft and suggestion else
+                "Draft · human decision pending" if has_draft else
+                f"Suggested · {suggestion}" if suggestion else
+                "Pending · no model suggestion"
+            )
             export_status = {"exported": "Exported", "failed": "Export failed",
                              "stale": "Prior export stale after correction"}.get(
                 row.get("normal_export_status"))
             suffix = f" · {export_status}" if export_status else ""
-            item = QListWidgetItem(f"{label}\n{classification_status}{suffix} · select to export")
+            item = QListWidgetItem(f"{label} · #{proposal_id}\n{classification_status}{suffix}")
             item.setData(PySide6.QtCore.Qt.ItemDataRole.UserRole, dict(row))
-            item.setToolTip(Path(row["path"]).name)
+            item.setSizeHint(PySide6.QtCore.QSize(0, 74))
+            item.setToolTip(
+                f"{Path(row['path']).name}\n"
+                + ("Checked crops are queued for user-facing export."
+                   if confirmed and not row.get("normal_is_invalid")
+                   else "Confirm this crop before selecting it for user-facing export.")
+            )
+            if confirmed and not row.get("normal_is_invalid") and row.get("crop_fresh"):
+                item.setFlags(item.flags() | PySide6.QtCore.Qt.ItemFlag.ItemIsUserCheckable)
+                item.setCheckState(
+                    PySide6.QtCore.Qt.CheckState.Checked
+                    if proposal_id in self._normal_export_selected_ids
+                    else PySide6.QtCore.Qt.CheckState.Unchecked
+                )
             self.normal_gallery.addItem(item)
-            item.setSelected(int(row["id"]) in selected_ids)
             if current_id == int(row["id"]):
                 self.normal_gallery.setCurrentItem(item)
 
         self.normal_gallery.blockSignals(False)
         confirmed_count = sum(bool(row.get("normal_confirmed")) for row in rows)
         invalid_count = sum(bool(row.get("normal_is_invalid")) for row in rows)
-        stale_count = sum(row.get("normal_export_status") == "stale" for row in rows)
         self.normal_gallery_count.setText(
-            f"{len(rows)} proposals · {confirmed_count} confirmed · "
-            f"{invalid_count} invalid · {stale_count} stale"
+            f"{len(rows)} visible · {confirmed_count} confirmed · "
+            f"{invalid_count} invalid · {self._selected_normal_crop_count()} selected for export"
         )
         self.normal_export_button.setEnabled(
             self._selected_normal_crop_count() > 0
@@ -1121,14 +1186,22 @@ class MainWindow(QMainWindow):
         )
         PySide6.QtCore.QTimer.singleShot(0, self._load_visible_normal_thumbnails)
         if not rows:
-            empty = QListWidgetItem("No crop suggestions here yet.\nScan the folder, then analyze new or changed images.")
+            empty = QListWidgetItem(
+                "No crops match these filters.\n"
+                "Choose another category or source, or scan and analyze a folder.")
             empty.setFlags(PySide6.QtCore.Qt.ItemFlag.NoItemFlags)
             self.normal_gallery.addItem(empty)
             self._normal_crop_pixmap = QPixmap()
             self.normal_preview.set_source_pixmap(QPixmap())
-            self.normal_preview.setText("Choose a crop suggestion")
+            self.normal_preview.setText(
+                "No crop selected\nChoose a suggestion from Crop navigation.")
             self.normal_details.setText("Select a crop to inspect it.")
+            self.normal_decision_state.setText("No crop selected · Human confirmation required")
+            self._normal_selection_changed(None, None)
+        elif self.normal_gallery.currentRow() < 0:
+            self.normal_gallery.setCurrentRow(0)
         self._normal_item_changed(None)
+        self._update_normal_position()
 
     def _load_visible_normal_thumbnails(self) -> None:
         """Load only visible gallery thumbnails using the bounded cache."""
@@ -1172,7 +1245,7 @@ class MainWindow(QMainWindow):
                 self._normal_cache_stats["thumbnail_hits"] += 1
                 self._normal_gallery_crop_cache.move_to_end(cache_key)
                 item.setIcon(QIcon(pixmap.scaled(
-                    PySide6.QtCore.QSize(132, 116),
+                    PySide6.QtCore.QSize(78, 60),
                     PySide6.QtCore.Qt.AspectRatioMode.KeepAspectRatio,
                     PySide6.QtCore.Qt.TransformationMode.SmoothTransformation,
                 )))
@@ -1195,7 +1268,7 @@ class MainWindow(QMainWindow):
                 self._normal_cache_stats["thumbnail_evictions"] += 1
             if not pixmap.isNull():
                 item.setIcon(QIcon(pixmap.scaled(
-                    PySide6.QtCore.QSize(132, 116),
+                    PySide6.QtCore.QSize(78, 60),
                     PySide6.QtCore.Qt.AspectRatioMode.KeepAspectRatio,
                     PySide6.QtCore.Qt.TransformationMode.SmoothTransformation,
                 )))
@@ -1204,9 +1277,33 @@ class MainWindow(QMainWindow):
         self._normal_thumbnail_debounce.start()
 
     def _selected_normal_crop_count(self) -> int:
-        if not hasattr(self, "normal_gallery"):
-            return 0
-        return sum(bool(item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole)) for item in self.normal_gallery.selectedItems())
+        return len(self._normal_export_selected_ids)
+
+    def _update_normal_export_selection_state(self) -> None:
+        item = self.normal_gallery.currentItem() if hasattr(self, "normal_gallery") else None
+        row = item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole) if item else None
+        if not row:
+            self.normal_export_selection_state.setText(
+                "Not selected · confirm the classification, then check the crop in navigation.")
+            return
+        proposal_id = int(row["id"])
+        if row.get("stale_due_to_revision") or not row.get("crop_fresh"):
+            message = "Unavailable · stale crop; regenerate it from the latest effective BBox before export."
+        elif row.get("normal_is_invalid"):
+            message = "Unavailable · invalid crops cannot be selected for user-facing export."
+        elif not row.get("normal_confirmed"):
+            message = "Not eligible · confirm this classification before selecting it for export."
+        elif proposal_id in self._normal_export_selected_ids:
+            message = "Selected for user-facing crop export · training eligibility is tracked separately."
+        else:
+            message = "Confirmed, not selected · check this crop in navigation to export it."
+        if row.get("normal_export_status") == "exported":
+            message += " Previous export: complete."
+        elif row.get("normal_export_status") == "stale":
+            message += " Previous export: stale after correction."
+        elif row.get("normal_export_status") == "failed":
+            message += " Previous export: failed."
+        self.normal_export_selection_state.setText(message)
 
     def _normal_suggestion_info(self, row: dict) -> dict:
         from app.core.proposals import YOLO_FULLBODY_MAIN_TAGS, valid_normal_cnn_suggestion
@@ -1246,99 +1343,91 @@ class MainWindow(QMainWindow):
             }
         return {"value": None, "task_head": None, "origin": "No verified model suggestion", "confidence": None}
 
-    def _update_normal_review_card(self, row: dict | None) -> None:
+    def _update_normal_suggestion_controls(self, row: dict | None) -> None:
         if not row:
-            self.normal_review_card.setVisible(False)
+            self.normal_mark_invalid.setEnabled(False)
+            self.normal_source_context.setEnabled(False)
+            self.normal_source_context.setChecked(False)
+            self.normal_source_context.setText("Show Source Context")
             return
-        self.normal_review_card.setVisible(True)
-        detection_id = row.get("detection_id")
-        effective_class = row.get("yolo_class_name") or "none"
-        original_class = row.get("yolo_original_class_name") or row.get("yolo_class_name") or "none"
-        confidence = row.get("yolo_confidence")
-        confidence_text = f"{float(confidence):.1%}" if confidence is not None else "not available"
-        original_note = f" · original YOLO: {original_class}" if original_class != effective_class else ""
-        bbox_status = str(row.get("bbox_review_status") or "awaiting BBox approval")
-        revision = row.get("bbox_revision")
-        revision_text = f"revision #{revision}" if revision is not None else "no saved BBox revision"
-        box = row.get("bbox_xyxy")
-        box_text = ", ".join(str(round(float(value), 1)) for value in box) if box else "unavailable"
-        self.normal_detection_review.setText(
-            f"Detection #{detection_id} · Proposal #{row['id']} · effective YOLO: {effective_class}{original_note}\n"
-            f"YOLO confidence: {confidence_text} · BBox: {box_text}\n"
-            f"BBox status: {bbox_status} · {revision_text}"
-        )
-        if row.get("crop_generation_error"):
-            freshness = f"Crop unavailable: {row['crop_generation_error']} · stale preview is not current"
-        elif row.get("crop_fresh"):
-            freshness = "Fresh: active crop matches the effective BBox"
-        elif row.get("active_crop_id"):
-            freshness = "Stale crop: active crop does not match the effective BBox"
-        else:
-            freshness = "Crop freshness: no active cached crop; preview is regenerated from the effective BBox"
-        if row.get("stale_due_to_revision") or row.get("cnn_suggestion_stale"):
-            freshness += " · stale after Professional Review correction"
-        self.normal_crop_freshness.setText(freshness)
-        suggestion = self._normal_suggestion_info(row)
-        if suggestion["value"]:
-            confidence_text = (
-                f" · confidence {float(suggestion['confidence']):.1%}"
-                if suggestion["confidence"] is not None
-                else ""
-            )
-            human_value = (
-                self.normal_assign_category.currentData()
-                and self.normal_body_tag.currentData()
-            )
-            human_text = f"\nHuman-selected value: {human_value}" if human_value else ""
-            self.normal_suggestion_label.setText(
-                f"Suggested Final Tag: {suggestion['value']} · origin: {suggestion['origin']}{confidence_text}{human_text}"
-            )
-            self.normal_suggestion_approve.setEnabled(True)
-            self.normal_suggestion_reject.setEnabled(True)
-        else:
-            self.normal_suggestion_label.setText("Suggested Final Tag: none · no verified suggestion")
-            self.normal_suggestion_approve.setEnabled(False)
-            self.normal_suggestion_reject.setEnabled(False)
-        status = "Not confirmed"
-        if row.get("normal_is_invalid"):
-            status = "Invalid crop · excluded from training"
-        elif row.get("normal_confirmed"):
-            status = "Confirmed classification"
-        elif int(row["id"]) in self._normal_drafts:
-            status = "Draft saved · overall confirmation pending"
-        try:
-            task_status = self.database.classification_task_status(int(row["id"]))
-            suggestion_task = suggestion["task_head"]
-            if suggestion_task and suggestion_task in task_status:
-                review = task_status[suggestion_task]
-                review_status = str(review.get("confirmation_status") or "")
-                if review_status == "rejected":
-                    status = "Suggestion rejected · crop remains usable"
-                elif review_status == "draft":
-                    status = "Suggestion approved · Confirm classification still required"
-        except Exception:
-            pass
-        self.normal_suggestion_status.setText(f"Review status: {status}")
+        self.normal_mark_invalid.setEnabled(True)
+        self.normal_source_context.setEnabled(bool(row.get("path")))
         invalid = bool(row.get("normal_is_invalid"))
         self.normal_mark_invalid.setText("Restore Crop" if invalid else "Mark Crop Invalid")
         self.normal_mark_invalid.setObjectName("DangerButton" if not invalid else "PrimaryButton")
 
     def _normal_item_changed(self, _item=None):
-        count = self._selected_normal_crop_count()
-        available = sum(bool(self.normal_gallery.item(index).data(PySide6.QtCore.Qt.ItemDataRole.UserRole))
-                        for index in range(self.normal_gallery.count()))
-        self.normal_gallery_count.setText(f"{available} suggestions · {count} selected")
+        rows = [
+            self.normal_gallery.item(index).data(PySide6.QtCore.Qt.ItemDataRole.UserRole)
+            for index in range(self.normal_gallery.count())
+        ]
+        rows = [row for row in rows if row]
+        eligible_selected = {
+            int(row["id"]) for row in rows
+            if int(row["id"]) in self._normal_export_selected_ids
+            and row.get("normal_confirmed")
+            and not row.get("normal_is_invalid")
+            and row.get("crop_fresh")
+        }
+        self._normal_export_selected_ids.intersection_update(eligible_selected)
+        count = len(eligible_selected)
+        confirmed_count = sum(bool(row.get("normal_confirmed")) for row in rows)
+        invalid_count = sum(bool(row.get("normal_is_invalid")) for row in rows)
+        self.normal_gallery_count.setText(
+            f"{len(rows)} visible · {confirmed_count} confirmed · "
+            f"{invalid_count} invalid · {count} selected for export"
+        )
         self.normal_export_button.setEnabled(
             count > 0 and not (self.normal_export_worker and self.normal_export_worker.isRunning())
         )
-        self._normal_category_choice_changed()
+        self._update_normal_export_selection_state()
+
+    def _normal_export_selection_changed(self, item: QListWidgetItem) -> None:
+        row = item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole)
+        if not row:
+            return
+        proposal_id = int(row["id"])
+        if item.checkState() == PySide6.QtCore.Qt.CheckState.Checked:
+            if (row.get("normal_confirmed") and not row.get("normal_is_invalid")
+                    and row.get("crop_fresh")):
+                self._normal_export_selected_ids.add(proposal_id)
+            else:
+                self.normal_gallery.blockSignals(True)
+                item.setCheckState(PySide6.QtCore.Qt.CheckState.Unchecked)
+                self.normal_gallery.blockSignals(False)
+        else:
+            self._normal_export_selected_ids.discard(proposal_id)
+        self._normal_item_changed(item)
 
     def _select_all_normal_crops(self):
-        available = [self.normal_gallery.item(index) for index in range(self.normal_gallery.count())
-                     if self.normal_gallery.item(index).data(PySide6.QtCore.Qt.ItemDataRole.UserRole)]
-        select = self._selected_normal_crop_count() != len(available)
+        available = [
+            self.normal_gallery.item(index)
+            for index in range(self.normal_gallery.count())
+            if self.normal_gallery.item(index).data(PySide6.QtCore.Qt.ItemDataRole.UserRole)
+            and self.normal_gallery.item(index).data(
+                PySide6.QtCore.Qt.ItemDataRole.UserRole).get("normal_confirmed")
+            and not self.normal_gallery.item(index).data(
+                PySide6.QtCore.Qt.ItemDataRole.UserRole).get("normal_is_invalid")
+            and self.normal_gallery.item(index).data(
+                PySide6.QtCore.Qt.ItemDataRole.UserRole).get("crop_fresh")
+        ]
+        if not available:
+            return
+        visible_ids = {
+            int(item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole)["id"])
+            for item in available
+        }
+        select = not visible_ids.issubset(self._normal_export_selected_ids)
+        self.normal_gallery.blockSignals(True)
         for item in available:
-            item.setSelected(select)
+            proposal_id = int(item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole)["id"])
+            if select:
+                self._normal_export_selected_ids.add(proposal_id)
+                item.setCheckState(PySide6.QtCore.Qt.CheckState.Checked)
+            else:
+                self._normal_export_selected_ids.discard(proposal_id)
+                item.setCheckState(PySide6.QtCore.Qt.CheckState.Unchecked)
+        self.normal_gallery.blockSignals(False)
         self._normal_item_changed(None)
 
     def _normal_selection_changed(self, current, _previous):
@@ -1350,19 +1439,27 @@ class MainWindow(QMainWindow):
                 previous_id = int(previous_row["id"])
                 if self._normal_loaded_proposal_id == previous_id:
                     self._capture_normal_draft(previous_row)
+                    if self._normal_draft_debounce.isActive():
+                        self._persist_normal_draft(previous_row)
+                        self._normal_draft_debounce.stop()
         row = current.data(PySide6.QtCore.Qt.ItemDataRole.UserRole) if current else None
         if not row:
             self.normal_preview.set_source_pixmap(QPixmap())
-            self.normal_preview.setText("Select a crop to inspect it")
+            self.normal_preview.setText(
+                "No crop selected\nChoose a suggestion from Crop navigation.")
             self.normal_details.setText("Select a crop to inspect it.")
-            self._update_normal_review_card(None)
+            self._update_normal_suggestion_controls(None)
+            self._update_normal_export_selection_state()
+            self._update_normal_position()
+            self.normal_decision_state.setVisible(False)
             for widget in (
+                self.normal_human_classification_group,
                 self.normal_output_heading, self.normal_assign_category,
+                self.normal_category_mismatch,
                 self.normal_body_tag_row, self.normal_clothing_broad_row,
                 self.normal_clothing_cover_row, self.normal_clothing_suggestion,
-                self.normal_state_row, self.normal_fullbody_cnn_row,
-                self.normal_body_cnn_row, self.normal_shared_target_row,
-                self.normal_tags_heading, self.normal_subtags,
+                self.normal_state_row, self.normal_subtags_panel,
+                self.normal_body_accessories_panel, self.normal_corruption_panel,
                 self.normal_location_row, self.normal_location_suggestions,
                 self.normal_export_heading, self.normal_filename_preview,
                 self.normal_apply_category_button,
@@ -1383,24 +1480,38 @@ class MainWindow(QMainWindow):
         draft = self._normal_drafts.get(int(row["id"]))
         self.normal_discard_draft_button.setEnabled(draft is not None)
         if draft and draft.get("category") == row.get("category"):
+            latest_revision = row.get("bbox_revision")
+            latest_bbox = row.get("bbox_xyxy")
             row.update(draft)
+            if latest_revision is not None:
+                row["bbox_revision"] = latest_revision
+            if latest_bbox:
+                row["bbox_xyxy"] = latest_bbox
             current.setData(PySide6.QtCore.Qt.ItemDataRole.UserRole, row)
-        try:
-            active_crop = self.database.ensure_active_detection_crop(int(row["detection_id"]))
-            row["active_crop_id"] = active_crop["crop_id"]
-            row["active_crop_path"] = active_crop["crop_path"]
-            row["crop_fresh"] = True
-            row["bbox_revision"] = active_crop["bbox_revision"]
-            row["bbox_xyxy"] = active_crop["bbox_xyxy"]
-            current.setData(PySide6.QtCore.Qt.ItemDataRole.UserRole, row)
-        except Exception as crop_error:
-            row["crop_fresh"] = False
-            row["crop_generation_error"] = str(crop_error)
-            current.setData(PySide6.QtCore.Qt.ItemDataRole.UserRole, row)
+        if (row.get("path")
+                and not row.get("active_crop_id")
+                and not row.get("latest_correction_json")
+                and not row.get("reviewed_correction")):
+            try:
+                active_crop = self.database.ensure_active_detection_crop(int(row["detection_id"]))
+                row["active_crop_id"] = active_crop["crop_id"]
+                row["active_crop_path"] = active_crop["crop_path"]
+                row["crop_fresh"] = True
+                row["stale_due_to_revision"] = False
+                row["bbox_revision"] = active_crop["bbox_revision"]
+                row["bbox_xyxy"] = active_crop["bbox_xyxy"]
+                current.setData(PySide6.QtCore.Qt.ItemDataRole.UserRole, row)
+            except Exception as crop_error:
+                row["crop_fresh"] = False
+                row["stale_due_to_revision"] = True
+                row["crop_generation_error"] = str(crop_error)
+                current.setData(PySide6.QtCore.Qt.ItemDataRole.UserRole, row)
         self._normal_crop_pixmap, crop_note = self._render_normal_crop(row)
         self.normal_preview.setText("" if not self._normal_crop_pixmap.isNull()
                                     else "Preview unavailable")
         self.normal_preview.set_source_pixmap(self._normal_crop_pixmap)
+        self.normal_human_classification_group.setVisible(True)
+        self.normal_decision_state.setVisible(True)
         category = row.get("category")
         category_index = self.normal_assign_category.findData(category)
         self.normal_assign_category.blockSignals(True)
@@ -1427,75 +1538,13 @@ class MainWindow(QMainWindow):
             f"{category.replace('_', ' ').title() if category else 'Category needed'} · {classification_status}\n"
             f"Model evidence: {suggestion} · suggestion only\n{crop_note}{draft_notice}"
         )
-        self._update_normal_review_card(row)
+        self._update_normal_suggestion_controls(row)
+        self._update_normal_export_selection_state()
         elapsed = selection_start.elapsed()
         self._normal_cache_stats["selection_timings_ms"].append(float(elapsed))
         if len(self._normal_cache_stats["selection_timings_ms"]) > 200:
             self._normal_cache_stats["selection_timings_ms"].pop(0)
         self._update_normal_position()
-
-    def _approve_normal_suggestion(self) -> None:
-        item = self.normal_gallery.currentItem() if hasattr(self, "normal_gallery") else None
-        row = item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole) if item else None
-        if not row:
-            return
-        suggestion = self._normal_suggestion_info(row)
-        if not suggestion["value"]:
-            QMessageBox.information(self, "No suggestion", "This crop has no verified task-specific suggestion.")
-            return
-        try:
-            review_id = self.database.save_normal_suggestion_review(int(row["id"]), "draft")
-            task_head = suggestion["task_head"]
-            value = suggestion["value"]
-            if task_head == "fullbody":
-                self.normal_assign_category.setCurrentIndex(
-                    self.normal_assign_category.findData("fullbody"))
-                self.normal_body_tag.setCurrentIndex(self.normal_body_tag.findData(value))
-            elif task_head == "body_images":
-                self.normal_assign_category.setCurrentIndex(
-                    self.normal_assign_category.findData("body_images"))
-            elif task_head == "clothing_broad":
-                self.normal_assign_category.setCurrentIndex(
-                    self.normal_assign_category.findData("clothing"))
-                self.normal_clothing_broad.setCurrentIndex(
-                    self.normal_clothing_broad.findData(value))
-            self._normal_category_choice_changed()
-            self._update_normal_review_card(row)
-            self.status_label.showMessage(
-                f"Suggestion approved for Proposal #{int(row['id'])} · review #{review_id}; Confirm classification is still required"
-            )
-        except Exception as error:
-            logger.exception("Could not approve Normal Processing suggestion")
-            QMessageBox.warning(self, "Could not approve suggestion", str(error))
-
-    def _reject_normal_suggestion(self) -> None:
-        item = self.normal_gallery.currentItem() if hasattr(self, "normal_gallery") else None
-        row = item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole) if item else None
-        if not row:
-            return
-        suggestion = self._normal_suggestion_info(row)
-        if not suggestion["value"]:
-            QMessageBox.information(self, "No suggestion", "This crop has no verified task-specific suggestion.")
-            return
-        answer = QMessageBox.question(
-            self,
-            "Reject model suggestion",
-            f"Reject {suggestion['value']} for this Proposal only?\n\n"
-            "The suggestion is unsuitable. The crop will remain usable and this does not mark it invalid.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if answer != QMessageBox.StandardButton.Yes:
-            return
-        try:
-            review_id = self.database.save_normal_suggestion_review(int(row["id"]), "rejected")
-            self.status_label.showMessage(
-                f"Suggestion rejected · crop remains usable · review #{review_id}"
-            )
-            self._update_normal_review_card(row)
-        except Exception as error:
-            logger.exception("Could not reject Normal Processing suggestion")
-            QMessageBox.warning(self, "Could not reject suggestion", str(error))
 
     def _mark_current_normal_crop_invalid(self) -> None:
         item = self.normal_gallery.currentItem() if hasattr(self, "normal_gallery") else None
@@ -1505,6 +1554,7 @@ class MainWindow(QMainWindow):
         if row.get("normal_is_invalid"):
             try:
                 self.database.restore_normal_crop_invalid(int(row["id"]))
+                self._normal_export_selected_ids.discard(int(row["id"]))
                 row.update({"normal_is_invalid": 0, "category": row.get("proposed_category")})
                 item.setData(PySide6.QtCore.Qt.ItemDataRole.UserRole, row)
                 self.status_label.showMessage("Crop restored · proposal remains independent")
@@ -1524,6 +1574,7 @@ class MainWindow(QMainWindow):
             return
         try:
             self.database.save_normal_crop_choice(int(row["id"]), "invalid")
+            self._normal_export_selected_ids.discard(int(row["id"]))
             row.update({"category": "invalid", "normal_is_invalid": 1, "normal_confirmed": False})
             item.setData(PySide6.QtCore.Qt.ItemDataRole.UserRole, row)
             self.status_label.showMessage("Crop marked invalid · excluded from export and training")
@@ -1561,42 +1612,6 @@ class MainWindow(QMainWindow):
             self.normal_source_context.setChecked(False)
             QMessageBox.warning(self, "Source preview unavailable", str(error))
 
-    def _open_normal_in_professional_review(self) -> None:
-        item = self.normal_gallery.currentItem() if hasattr(self, "normal_gallery") else None
-        row = item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole) if item else None
-        if not row:
-            return
-        try:
-            if self._normal_loaded_proposal_id == int(row["id"]):
-                self._capture_normal_draft(row)
-            source_id = int(row["source_id"])
-            detection_id = int(row["detection_id"])
-            proposal_id = int(row["id"])
-            self._professional_keep_source_id = source_id
-            self._professional_keep_proposal_id = proposal_id
-            self.current_category = "sources"
-            self._select_nav_key("sources")
-            self._refresh_navigation()
-            self._refresh_gallery()
-            for index in range(self.gallery.count()):
-                candidate = self.gallery.item(index)
-                data = candidate.data(PySide6.QtCore.Qt.ItemDataRole.UserRole)
-                if data and int(data.get("id", -1)) == source_id:
-                    self.gallery.setCurrentItem(candidate)
-                    break
-            self.workspace_tabs.setCurrentIndex(1)
-            for index in range(self.detection_list.count()):
-                candidate = self.detection_list.item(index)
-                if int(candidate.data(PySide6.QtCore.Qt.ItemDataRole.UserRole)) == detection_id:
-                    self.detection_list.setCurrentItem(candidate)
-                    self.status_label.showMessage(
-                        f"Professional Review: Detection #{detection_id} · Proposal #{proposal_id}"
-                    )
-                    return
-            raise ValueError(f"Detection #{detection_id} is not visible for this source.")
-        except Exception as error:
-            QMessageBox.warning(self, "Could not open Professional Review", str(error))
-
     def _normal_draft_payload(self, row: dict) -> dict:
         category = self.normal_assign_category.currentData()
         return {
@@ -1611,38 +1626,51 @@ class MainWindow(QMainWindow):
             ),
             "category": category,
             "normal_main_tag": self.normal_body_tag.currentData(),
-            "normal_fullbody_state": self.normal_fullbody_state.currentData(),
-            "normal_fullbody_cnn_target": self.normal_fullbody_cnn_target.currentData(),
-            "normal_body_images_cum_target": (
-                True if self.normal_body_cum.isChecked()
-                else False if self.normal_body_cum.checkState() == PySide6.QtCore.Qt.CheckState.Unchecked
-                else None
+            "normal_fullbody_state": (
+                self._normal_fullbody_state_for_target()
+                or self.normal_fullbody_state.currentData()
             ),
-            "normal_body_images_cum_evaluated": (
-                self.normal_body_cum.checkState() != PySide6.QtCore.Qt.CheckState.PartiallyChecked
-            ),
-            "normal_body_images_accessory_target": (
-                True if self.normal_body_accessory.isChecked()
-                else False if self.normal_body_accessory.checkState() == PySide6.QtCore.Qt.CheckState.Unchecked
-                else None
-            ),
-            "normal_body_images_accessory_evaluated": (
-                self.normal_body_accessory.checkState() != PySide6.QtCore.Qt.CheckState.PartiallyChecked
-            ),
-            "normal_body_images_completed": self.normal_body_completed.isChecked(),
-            "normal_arousal_cnn_target": self.normal_arousal_target.currentData(),
-            "normal_corruption_cnn_target": self.normal_corruption_target.currentData(),
             "normal_clothing_broad_family": self.normal_clothing_broad.currentData(),
             "normal_clothing_cover_area": self.normal_clothing_cover_area.currentData(),
             "normal_subtags": [
                 str(item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole))
                 for item in self.normal_subtags.selectedItems()
             ],
+            "normal_body_accessories": [
+                str(item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole))
+                for item in self.normal_body_accessories.selectedItems()
+            ],
+            "normal_body_accessory_selections_by_main_tag": dict(
+                getattr(self, "_normal_body_accessory_selections_by_main_tag", {})
+            ),
             "normal_location_value": self._selected_normal_location(),
+            "normal_location_selection_state": (
+                "cleared" if self._selected_normal_location() is None
+                else "override" if self._selected_normal_location() != row.get("source_confirmed_location")
+                else "inherited"
+            ),
+            "normal_location_override": (
+                self._selected_normal_location()
+                != (row.get("source_confirmed_location") if row else None)
+            ),
+            "normal_location_source_confirmed_value": (
+                row.get("source_confirmed_location") if row else None
+            ),
+            "normal_location_selection_state": (
+                "cleared" if self._selected_normal_location() is None
+                and (row.get("source_confirmed_location") or row.get("location_selection_state") == "cleared")
+                else "override" if self._selected_normal_location() is not None
+                and self._selected_normal_location() != row.get("source_confirmed_location")
+                else "inherited"
+            ),
             "_draft_corruption_states": [
                 str(item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole))
                 for item in self.normal_corruption_states.selectedItems()
             ],
+            "normal_arousal_cnn_target": (
+                str(self.normal_arousal_states.selectedItems()[0].data(PySide6.QtCore.Qt.ItemDataRole.UserRole))
+                if self.normal_arousal_states.selectedItems() else None
+            ),
             "taxonomy_version": row.get("normal_taxonomy_version"),
             "draft_schema_version": 1,
             "stale_due_to_revision": bool(row.get("normal_draft_stale")),
@@ -1656,22 +1684,28 @@ class MainWindow(QMainWindow):
         self.status_label.showMessage("Saving draft…")
         self._normal_draft_debounce.start()
 
+    def _persist_normal_draft(self, row: dict) -> None:
+        if not row:
+            return
+        proposal_id = int(row["id"])
+        try:
+            payload = self._normal_draft_payload(dict(row))
+            saved = self.database.save_normal_processing_draft(proposal_id, payload)
+            self._normal_drafts[proposal_id] = saved
+            self.status_label.showMessage("Draft saved")
+        except Exception as error:
+            try:
+                self.database.mark_normal_processing_draft_save_failed(proposal_id)
+            except Exception:
+                logger.exception("Could not record Normal Processing draft save failure")
+            self.status_label.showMessage(f"Draft save failed · kept in memory · {error}")
+
     def _flush_normal_draft_autosave(self) -> None:
         item = self.normal_gallery.currentItem() if hasattr(self, "normal_gallery") else None
         row = item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole) if item else None
         if not row:
             return
-        try:
-            payload = self._normal_draft_payload(dict(row))
-            saved = self.database.save_normal_processing_draft(int(row["id"]), payload)
-            self._normal_drafts[int(row["id"])] = saved
-            self.status_label.showMessage("Draft saved")
-        except Exception as error:
-            try:
-                self.database.mark_normal_processing_draft_save_failed(int(row["id"]))
-            except Exception:
-                pass
-            self.status_label.showMessage(f"Draft save failed · kept in memory · {error}")
+        self._persist_normal_draft(row)
 
     def _discard_current_normal_draft(self) -> None:
         item = self.normal_gallery.currentItem() if hasattr(self, "normal_gallery") else None
@@ -1712,11 +1746,11 @@ class MainWindow(QMainWindow):
                 row["chosen_category"] = selected_category
                 row["normal_main_tag"] = None
                 row["body_image_main_tag"] = None
-                row["normal_fullbody_state"] = None
-                row["normal_fullbody_cnn_target"] = None
                 row["normal_clothing_broad_family"] = None
                 row["normal_clothing_cover_area"] = None
                 row["normal_subtags"] = []
+                row["normal_body_accessories"] = []
+                row["normal_body_accessory_selections_by_main_tag"] = {}
                 row["_draft_corruption_states"] = []
                 row["normal_location_value"] = None
         self._refresh_normal_taxonomy_options(row or {})
@@ -1733,39 +1767,50 @@ class MainWindow(QMainWindow):
             "clothing": bool({"clothing_broad", "clothing_fine"} & eligible_tasks),
         }
         self.normal_assign_category.blockSignals(True)
-        saved_category = category
+        saved_category = row.get("category", category)
         self.normal_assign_category.clear()
         self.normal_assign_category.addItem("Choose category", None)
-        if eligible_categories["fullbody"]:
-            self.normal_assign_category.addItem("Fullbody", "fullbody")
-        if eligible_categories["body_images"]:
-            self.normal_assign_category.addItem("Body Images", "body_images")
-        if eligible_categories["clothing"]:
-            self.normal_assign_category.addItem("Clothing", "clothing")
+        self.normal_assign_category.addItem("Fullbody", "fullbody")
+        self.normal_assign_category.addItem("Body Images", "body_images")
+        self.normal_assign_category.addItem("Clothing", "clothing")
         self.normal_assign_category.addItem("Invalid · wrong crop", "invalid")
-        if saved_category in {"fullbody", "body_images", "clothing"} and not eligible_categories[saved_category]:
-            saved_category = None
         saved_index = self.normal_assign_category.findData(saved_category)
         self.normal_assign_category.setCurrentIndex(saved_index if saved_index >= 0 else 0)
         category = self.normal_assign_category.currentData()
         self.normal_assign_category.blockSignals(False)
+        self.normal_category_mismatch.setText(
+            "Human category is independent of YOLO detection evidence.")
+        self.normal_category_mismatch.setVisible(False)
+        self.normal_category_row.setVisible(True)
         self.normal_output_heading.setVisible(True)
         self.normal_assign_category.setVisible(True)
-        self.normal_tags_heading.setVisible(True)
-        self.normal_subtags.setVisible(True)
         self.normal_export_heading.setVisible(True)
         self.normal_filename_preview.setVisible(True)
         self.normal_apply_category_button.setVisible(True)
         if category == "invalid":
+            self.normal_body_tag.blockSignals(True)
+            self.normal_body_tag.setCurrentIndex(0)
+            self.normal_body_tag.blockSignals(False)
+            self.normal_clothing_broad.blockSignals(True)
+            self.normal_clothing_broad.setCurrentIndex(0)
+            self.normal_clothing_broad.blockSignals(False)
+            self._set_normal_clothing_cover_options(None)
             self.normal_body_tag_row.setVisible(False)
-            self.normal_apply_category_button.setText("Confirm invalid · Next")
+            self.normal_clothing_broad_row.setVisible(False)
+            self.normal_clothing_cover_row.setVisible(False)
+            self.normal_clothing_suggestion.setVisible(False)
+            self.normal_subtags_panel.setVisible(False)
+            self.normal_body_accessories_panel.setVisible(False)
+            self.normal_location_row.setVisible(False)
+            self.normal_location_suggestions.setVisible(False)
+            self.normal_apply_category_button.setText("Confirm invalid")
             current = self.normal_gallery.currentItem() if hasattr(self, "normal_gallery") else None
             has_current_crop = bool(current and current.data(PySide6.QtCore.Qt.ItemDataRole.UserRole))
             self.normal_apply_category_button.setEnabled(has_current_crop)
             if not self._loading_normal_crop and has_current_crop:
                 self._capture_normal_draft(current.data(PySide6.QtCore.Qt.ItemDataRole.UserRole))
             return
-        self.normal_apply_category_button.setText("Confirm classification & Next")
+        self.normal_apply_category_button.setText("Confirm classification")
         tag_type = {"fullbody": "fullbody", "body_images": "body_images", "clothing": "clothing"}.get(category)
         entries = self.tag_library.entries(group=tag_type, include_review=False) if tag_type else []
         types = {"main", "tag"} if category == "clothing" else {"main"}
@@ -1825,47 +1870,19 @@ class MainWindow(QMainWindow):
             f"Broad Clothing model suggestion: {cnn_suggestion}. Choose the correct broad group above; "
             "the detailed type below is a separate label."
         )
-        self.normal_state_row.setVisible(category == "fullbody")
-        self.normal_fullbody_cnn_row.setVisible(category == "fullbody")
-        self.normal_body_cnn_row.setVisible(category == "body_images")
-        arousal_eligible = shared_head_eligible(
-            "arousal", str(row.get("yolo_class_name") or ""), confirmed_portrait=None)
-        self.normal_arousal_target.setVisible(arousal_eligible)
-        self.normal_arousal_target_label.setVisible(arousal_eligible)
-        corruption_eligible = shared_head_eligible(
-            "corruption", str(row.get("yolo_class_name") or ""), confirmed_portrait=None)
-        self.normal_corruption_target.setVisible(corruption_eligible)
-        self.normal_corruption_target_label.setVisible(corruption_eligible)
-        self.normal_shared_target_row.setVisible(category != "invalid" and (
-            arousal_eligible or corruption_eligible))
+        self.normal_state_row.setVisible(False)
         location_eligible = bool(location_candidates(
             row.get("yolo_class_name"), model_id=row.get("yolo_model_id"),
             class_id=row.get("yolo_class_id"), checkpoint_digest=row.get("yolo_model_digest")))
-        self.normal_location_row.setVisible(location_eligible)
-        self.normal_location_suggestions.setVisible(location_eligible)
-        state = row.get("normal_fullbody_state")
+        self.normal_location_row.setVisible(
+            category in {"body_images", "fullbody", "clothing"} or location_eligible)
+        self.normal_location_suggestions.setVisible(
+            category in {"body_images", "fullbody", "clothing"} or location_eligible)
+        self.normal_arousal_panel.setVisible(category in {"body_images", "clothing"})
+        self.normal_corruption_panel.setVisible(category in {"body_images", "fullbody", "clothing"})
+        state = self._normal_fullbody_state_for_target() or row.get("normal_fullbody_state")
         self.normal_fullbody_state.setCurrentIndex(max(0, self.normal_fullbody_state.findData(state)))
-        self.normal_fullbody_cnn_target.setCurrentIndex(max(0, self.normal_fullbody_cnn_target.findData(
-            row.get("normal_fullbody_cnn_target"))))
-        from PySide6.QtCore import Qt
-        self.normal_body_cum.setCheckState(
-            Qt.CheckState.Checked if row.get("normal_body_images_cum_evaluated")
-            and row.get("normal_body_images_cum_target") else
-            Qt.CheckState.Unchecked if row.get("normal_body_images_cum_evaluated") else
-            Qt.CheckState.PartiallyChecked
-        )
-        self.normal_body_accessory.setCheckState(
-            Qt.CheckState.Checked if row.get("normal_body_images_accessory_evaluated")
-            and row.get("normal_body_images_accessory_target") else
-            Qt.CheckState.Unchecked if row.get("normal_body_images_accessory_evaluated") else
-            Qt.CheckState.PartiallyChecked
-        )
-        self.normal_body_completed.setChecked(bool(row.get("normal_body_images_completed")))
-        self.normal_arousal_target.setCurrentIndex(max(0, self.normal_arousal_target.findData(
-            row.get("normal_arousal_cnn_target"))))
-        self.normal_corruption_target.setCurrentIndex(max(0, self.normal_corruption_target.findData(
-            row.get("normal_corruption_cnn_target"))))
-        location = row.get("normal_location_value")
+        location = row.get("effective_location_value") or row.get("normal_location_value")
         self.normal_location.clearSelection()
         for index in range(self.normal_location.count()):
             item = self.normal_location.item(index)
@@ -1875,11 +1892,29 @@ class MainWindow(QMainWindow):
         suggested_locations = location_candidates(
             row.get("yolo_class_name"), model_id=row.get("yolo_model_id"),
             class_id=row.get("yolo_class_id"), checkpoint_digest=row.get("yolo_model_digest"))
+        inherited = row.get("source_confirmed_location")
+        provenance = "Inherited from confirmed Professional Review source location" if inherited else "Choose one manually"
         self.normal_location_suggestions.setText(
-            "Location suggestions (choose one manually): " +
-            (", ".join(suggested_locations) if suggested_locations else "no verified suggestion for this model evidence")
+            f"{provenance}: " +
+            (", ".join(suggested_locations) if suggested_locations else "no verified model suggestion")
         )
+        main_value = self.normal_body_tag.currentData()
         selected_tags = set(row.get("normal_subtags", []))
+        approved_accessories = {"pasties", "nc", "pp", "pw", "pc", "bp"}
+        selected_body_accessories = set(row.get("normal_body_accessories", []))
+        selected_body_accessories.update(selected_tags & approved_accessories)
+        self._normal_body_accessory_selections_by_main_tag = {
+            str(main_tag): list(values)
+            for main_tag, values in row.get(
+                "normal_body_accessory_selections_by_main_tag", {}).items()
+        }
+        if main_value in self._normal_body_accessory_selections_by_main_tag:
+            selected_body_accessories = set(
+                self._normal_body_accessory_selections_by_main_tag[main_value])
+        elif main_value:
+            self._normal_body_accessory_selections_by_main_tag[main_value] = sorted(
+                selected_body_accessories)
+        selected_tags.difference_update(approved_accessories)
         selected_corruption = (set(row["_draft_corruption_states"])
                                if "_draft_corruption_states" in row
                                else selected_tags & set(REGISTRY["corruption_values"]))
@@ -1888,30 +1923,50 @@ class MainWindow(QMainWindow):
         tag_values = {entry.get("serialized_value") for entry in entries
                       if entry.get("tag_type") in {"subtag", "modifier"}
                       and entry.get("selectable") and not entry.get("requires_review")}
-        main_value = self.normal_body_tag.currentData()
         if category == "body_images":
-            tag_values.update(REGISTRY["body_images"]["supported_main_subtag_pairs"].get(main_value, []))
+            tag_values = (
+                set(REGISTRY["body_images"]["supported_main_subtag_pairs"].get(main_value, []))
+                - approved_accessories
+            )
         if category == "fullbody":
             import json
             policy_path = self.config.data_dir / "models" / "fullbody_classification_policy.json"
             tag_values.update(json.loads(policy_path.read_text(encoding="utf-8")).get("supported_subtags", []))
+            tag_values.update(("topless", "bottomless", "bra", "panty"))
         tag_values.difference_update(REGISTRY["locations"]["canonical_values"])
         tag_values.difference_update(REGISTRY["corruption_values"])
         tag_values.discard("park")
         self.normal_subtags.blockSignals(True)
         self.normal_subtags.clear()
+        if category == "body_images":
+            self.normal_subtags_heading.setText("Body Details")
+            self.normal_subtags_panel.setVisible(bool(tag_values))
+        elif category == "fullbody":
+            self.normal_subtags_heading.setText("Fullbody Sub-Main Tags")
+            self.normal_subtags_panel.setVisible(True)
+        elif category == "clothing":
+            self.normal_subtags_heading.setText("Clothing Subtags")
+            self.normal_subtags_panel.setVisible(True)
+        else:
+            self.normal_subtags_heading.setText("Human-selected subtags")
+            self.normal_subtags_panel.setVisible(False)
         for value in sorted(tag for tag in tag_values if tag):
             item = QListWidgetItem(value)
             item.setData(PySide6.QtCore.Qt.ItemDataRole.UserRole, value)
             item.setFlags(item.flags() & ~PySide6.QtCore.Qt.ItemFlag.ItemIsUserCheckable)
-            item.setSelected(value in selected_tags)
             self.normal_subtags.addItem(item)
+            item.setSelected(value in selected_tags)
         self.normal_subtags.blockSignals(False)
+        if category == "body_images":
+            self._refresh_normal_body_accessory_options(main_value, selected_body_accessories)
+            self._normal_body_details_main_tag = main_value
+        else:
+            self.normal_body_accessories_panel.setVisible(False)
         self.normal_corruption_states.blockSignals(True)
         self.normal_corruption_states.clear()
         display_names = {"slut": "Slut", "whore": "Whore", "u_whore": "Ultimate Whore",
                          "conservative": "Conservative"}
-        ordered_corruption_values = ("slut", "whore", "u_whore", "conservative")
+        ordered_corruption_values = ("conservative", "slut", "whore", "u_whore")
         for value in ordered_corruption_values:
             item = QListWidgetItem(display_names[value])
             item.setData(PySide6.QtCore.Qt.ItemDataRole.UserRole, value)
@@ -1919,6 +1974,13 @@ class MainWindow(QMainWindow):
             item.setSelected(value in selected_corruption)
             self.normal_corruption_states.addItem(item)
         self.normal_corruption_states.blockSignals(False)
+        selected_arousal = set(row.get("normal_arousal_cnn_target") and [row["normal_arousal_cnn_target"]] or [])
+        self.normal_arousal_states.blockSignals(True)
+        self.normal_arousal_states.clearSelection()
+        for index in range(self.normal_arousal_states.count()):
+            item = self.normal_arousal_states.item(index)
+            item.setSelected(str(item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole)) in selected_arousal)
+        self.normal_arousal_states.blockSignals(False)
 
     def _render_normal_crop(self, row: dict) -> tuple[QPixmap, str]:
         box = row.get("bbox_xyxy")
@@ -1996,26 +2058,101 @@ class MainWindow(QMainWindow):
             logger.exception("Could not render normal crop preview")
             return QPixmap(), f"Preview unavailable: {error}"
 
+    def _normal_fullbody_state_for_target(self) -> str | None:
+        selected = set(
+            str(item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole))
+            for item in self.normal_subtags.selectedItems()
+        )
+        if "topless" in selected:
+            return "topless"
+        if "bottomless" in selected:
+            return "bottomless"
+        return "clothed"
+
+    @staticmethod
+    def _normal_tristate_target(checkbox) -> bool | None:
+        state = checkbox.checkState()
+        if state == PySide6.QtCore.Qt.CheckState.PartiallyChecked:
+            return None
+        return state == PySide6.QtCore.Qt.CheckState.Checked
+
     def _normal_category_choice_changed(self, _index=None, *, record_draft: bool = True):
+        from app.core.classification_eligibility import required_tasks
         category = self.normal_assign_category.currentData()
+        self.normal_human_classification_group.setVisible(True)
+        self.normal_category_row.setVisible(True)
+        self.normal_output_heading.setVisible(True)
         self.normal_body_tag_row.setVisible(category in {"fullbody", "body_images", "clothing"})
+        self.normal_clothing_broad_row.setVisible(category == "clothing")
+        self.normal_clothing_cover_row.setVisible(category == "clothing")
+        self.normal_clothing_suggestion.setVisible(category == "clothing")
+        self.normal_location_row.setVisible(
+            category in {"fullbody", "body_images", "clothing"})
+        self.normal_location_suggestions.setVisible(
+            category in {"fullbody", "body_images", "clothing"})
+        self.normal_arousal_panel.setVisible(category in {"body_images", "clothing"})
+        self.normal_corruption_panel.setVisible(category in {"body_images", "fullbody", "clothing"})
+        if category not in {"fullbody", "body_images", "clothing"}:
+            self.normal_subtags_panel.setVisible(False)
+            self.normal_body_accessories_panel.setVisible(False)
+            self.normal_arousal_panel.setVisible(False)
+            self.normal_corruption_panel.setVisible(False)
+            self.normal_location_row.setVisible(False)
+            self.normal_location_suggestions.setVisible(False)
+        self.normal_body_tag_heading.setText(
+            "Detailed Clothing Tag" if category == "clothing" else "Main Tag")
         has_category = category in {"fullbody", "body_images", "clothing", "invalid"}
         has_valid_tag = category == "invalid" or bool(self.normal_body_tag.currentData())
-        has_valid_state = category != "fullbody" or bool(self.normal_fullbody_state.currentData())
+        has_valid_state = True
         has_broad_clothing = category != "clothing" or bool(self.normal_clothing_broad.currentData())
         has_cover_area = category != "clothing" or bool(self.normal_clothing_cover_area.currentData())
         current = self.normal_gallery.currentItem() if hasattr(self, "normal_gallery") else None
         has_current_crop = bool(current and current.data(PySide6.QtCore.Qt.ItemDataRole.UserRole))
+        current_row = current.data(PySide6.QtCore.Qt.ItemDataRole.UserRole) if current else None
+        crop_ready = bool(
+            current_row
+            and not current_row.get("normal_is_invalid")
+            and not current_row.get("stale_due_to_revision")
+        )
         self.normal_apply_category_button.setEnabled(
-            has_category and has_current_crop and has_valid_tag
+            crop_ready and has_category and has_current_crop and has_valid_tag
             and has_valid_state and has_broad_clothing and has_cover_area
         )
+        main_tag = self.normal_body_tag.currentData() or ""
+        if category == "body_images":
+            current_details_tag = getattr(self, "_normal_body_details_main_tag", None)
+            if current_details_tag != main_tag:
+                selected_details = {
+                    str(item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole))
+                    for item in self.normal_subtags.selectedItems()
+                }
+                self._refresh_normal_body_details_options(main_tag, selected_details)
+                self._normal_body_details_main_tag = main_tag
+            current_main_tag = getattr(self, "_normal_body_accessories_main_tag", None)
+            if current_main_tag != main_tag:
+                selections_by_main_tag = getattr(
+                    self, "_normal_body_accessory_selections_by_main_tag", {})
+                if current_main_tag:
+                    selections_by_main_tag[current_main_tag] = [
+                        str(item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole))
+                        for item in self.normal_body_accessories.selectedItems()
+                    ]
+                self._refresh_normal_body_accessory_options(
+                    main_tag, selections_by_main_tag.get(main_tag, []))
+            selected_accessories = [
+                str(item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole))
+                for item in self.normal_body_accessories.selectedItems()
+            ]
+            if main_tag:
+                self._normal_body_accessory_selections_by_main_tag[main_tag] = selected_accessories
+            self.normal_body_accessories_panel.setVisible(
+                self.normal_body_accessories.count() > 0)
+        else:
+            self.normal_body_accessories_panel.setVisible(False)
         if record_draft and not self._loading_normal_crop and has_current_crop:
             current_row = current.data(PySide6.QtCore.Qt.ItemDataRole.UserRole)
             if current_row:
                 self._capture_normal_draft(current_row)
-        main_tag = self.normal_body_tag.currentData() or ""
-        state = self.normal_fullbody_state.currentData() or ""
         location = self._selected_normal_location()
         subtags = [str(item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole))
                    for item in self.normal_subtags.selectedItems()]
@@ -2029,16 +2166,82 @@ class MainWindow(QMainWindow):
         preview_text = f"{category_label}"
         if main_tag:
             preview_text += f" · {main_tag}"
-        if state:
-            preview_text += f" · {state}"
         if extra:
             preview_text += f" · {extra}"
         self.normal_filename_preview.setText(f"Filename preview: {preview_text}")
+        if category == "body_images":
+            accessory_values = [
+                str(item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole))
+                for item in self.normal_body_accessories.selectedItems()
+            ]
+            self.normal_decision_state.setText(
+                "Body Images · Human accessories: " +
+                (", ".join(accessory_values) if accessory_values else "none selected")
+            )
+        elif category == "fullbody":
+            self.normal_decision_state.setText(
+                "Fullbody · Human main tag and sub-main tags are the confirmed classification."
+            )
+        elif category:
+            self.normal_decision_state.setText(
+                f"{category_label} selected · Confirm human review; export and training eligibility remain separate"
+            )
+        else:
+            self.normal_decision_state.setText("No crop selected · Human confirmation required")
         self._schedule_normal_draft_autosave()
 
     def _selected_normal_location(self):
         selected = self.normal_location.selectedItems() if hasattr(self, "normal_location") else []
-        return selected[0].data(PySide6.QtCore.Qt.ItemDataRole.UserRole) if selected else None
+        values = [
+            item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole)
+            for item in selected
+            if item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole) is not None
+        ]
+        return values[0] if len(values) == 1 else (values if values else None)
+
+    def _refresh_normal_body_accessory_options(self, main_tag: str, selected_values=None) -> None:
+        approved_accessories = {"pasties", "nc", "pp", "pw", "pc", "bp"}
+        if selected_values is None:
+            selected_values = {
+                str(item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole))
+                for item in self.normal_body_accessories.selectedItems()
+            }
+        accessory_values = set(
+            REGISTRY["body_images"]["supported_main_subtag_pairs"].get(main_tag, [])
+        ) & approved_accessories
+        self.normal_body_accessories.blockSignals(True)
+        self.normal_body_accessories.clear()
+        self.normal_body_accessories.setVisible(bool(accessory_values))
+        for value in sorted(accessory_values):
+            item = QListWidgetItem(value)
+            item.setData(PySide6.QtCore.Qt.ItemDataRole.UserRole, value)
+            self.normal_body_accessories.addItem(item)
+            item.setSelected(value in selected_values)
+        self.normal_body_accessories.blockSignals(False)
+        self.normal_body_accessories_panel.setVisible(bool(accessory_values))
+        self._normal_body_accessories_main_tag = main_tag
+
+    def _refresh_normal_body_details_options(self, main_tag: str, selected_values=None) -> None:
+        approved_accessories = {"pasties", "nc", "pp", "pw", "pc", "bp"}
+        if selected_values is None:
+            selected_values = {
+                str(item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole))
+                for item in self.normal_subtags.selectedItems()
+            }
+        detail_values = (
+            set(REGISTRY["body_images"]["supported_main_subtag_pairs"].get(main_tag, []))
+            - approved_accessories
+        )
+        self.normal_subtags.blockSignals(True)
+        self.normal_subtags.clear()
+        for value in sorted(detail_values):
+            item = QListWidgetItem(value)
+            item.setData(PySide6.QtCore.Qt.ItemDataRole.UserRole, value)
+            self.normal_subtags.addItem(item)
+            item.setSelected(value in selected_values)
+        self.normal_subtags.blockSignals(False)
+        self.normal_subtags_heading.setText("Body Details")
+        self.normal_subtags_panel.setVisible(bool(detail_values))
 
     def _set_normal_clothing_cover_options(self, family: str | None, selected: str | None = None):
         from app.core.crop_rules import CLOTHING_FAMILY_AREAS
@@ -2109,22 +2312,11 @@ class MainWindow(QMainWindow):
         self._normal_drafts[int(row["id"])] = {
             "category": category,
             "chosen_category": category,
-            "normal_main_tag": (self.normal_body_tag.currentData()
-                                or row.get("normal_main_tag")
-                                or row.get("body_image_main_tag")),
-            "normal_fullbody_state": self.normal_fullbody_state.currentData(),
-            "normal_fullbody_cnn_target": self.normal_fullbody_cnn_target.currentData(),
-            "normal_body_images_cum_target": (True if self.normal_body_cum.isChecked()
-                                               else False if self.normal_body_cum.checkState() == PySide6.QtCore.Qt.CheckState.Unchecked
-                                               else None),
-            "normal_body_images_cum_evaluated": self.normal_body_cum.checkState() != PySide6.QtCore.Qt.CheckState.PartiallyChecked,
-            "normal_body_images_accessory_target": (True if self.normal_body_accessory.isChecked()
-                                                     else False if self.normal_body_accessory.checkState() == PySide6.QtCore.Qt.CheckState.Unchecked
-                                                     else None),
-            "normal_body_images_accessory_evaluated": self.normal_body_accessory.checkState() != PySide6.QtCore.Qt.CheckState.PartiallyChecked,
-            "normal_body_images_completed": self.normal_body_completed.isChecked(),
-            "normal_arousal_cnn_target": self.normal_arousal_target.currentData(),
-            "normal_corruption_cnn_target": self.normal_corruption_target.currentData(),
+            "normal_main_tag": self.normal_body_tag.currentData(),
+            "normal_fullbody_state": (
+                self._normal_fullbody_state_for_target()
+                or self.normal_fullbody_state.currentData()
+            ),
             "normal_clothing_broad_family": (
                 self.normal_clothing_broad.currentData()
                 or row.get("normal_clothing_broad_family")
@@ -2135,9 +2327,20 @@ class MainWindow(QMainWindow):
             ),
             "normal_subtags": [str(item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole))
                                for item in self.normal_subtags.selectedItems()],
+            "normal_body_accessories": [
+                str(item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole))
+                for item in self.normal_body_accessories.selectedItems()
+            ] if hasattr(self, "normal_body_accessories") else [],
+            "normal_body_accessory_selections_by_main_tag": dict(
+                getattr(self, "_normal_body_accessory_selections_by_main_tag", {})
+            ),
             "normal_location_value": self._selected_normal_location(),
             "_draft_corruption_states": [str(item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole))
                                           for item in self.normal_corruption_states.selectedItems()],
+            "normal_arousal_cnn_target": (
+                str(self.normal_arousal_states.selectedItems()[0].data(PySide6.QtCore.Qt.ItemDataRole.UserRole))
+                if self.normal_arousal_states.selectedItems() else None
+            ),
         }
 
     def _confirm_current_normal_crop(self):
@@ -2148,93 +2351,110 @@ class MainWindow(QMainWindow):
         row = item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole) if item else None
         if not row:
             return
+        if row.get("normal_is_invalid"):
+            QMessageBox.warning(self, "Crop is invalid", "Restore or reclassify this crop before confirmation.")
+            return
+        if not row.get("crop_fresh"):
+            QMessageBox.warning(
+                self, "Stale crop",
+                "Regenerate the crop from the latest effective BBox before confirming classification."
+            )
+            return
         if category == "invalid":
             try:
                 self.database.save_normal_crop_choice(int(row["id"]), "invalid")
             except Exception as error:
                 QMessageBox.warning(self, "Could not mark crop invalid", str(error))
                 return
+            self._normal_export_selected_ids.discard(int(row["id"]))
             self._normal_drafts.pop(int(row["id"]), None)
             row.update({"category": "invalid", "normal_is_invalid": 1, "normal_confirmed": False})
             item.setData(PySide6.QtCore.Qt.ItemDataRole.UserRole, row)
             self.status_label.showMessage("Crop marked invalid · excluded from training until assigned a different class")
             self._refresh_normal_gallery()
-            self._move_normal_selection(1)
             return
         tag = self.normal_body_tag.currentData()
-        state = self.normal_fullbody_state.currentData() if category == "fullbody" else None
-        fullbody_cnn_target = self.normal_fullbody_cnn_target.currentData() if category == "fullbody" else None
-        body_images_cum_evaluated = (self.normal_body_cum.checkState()
-                                     != PySide6.QtCore.Qt.CheckState.PartiallyChecked)
-        body_images_cum_target = (True if self.normal_body_cum.isChecked()
-                                  else False if body_images_cum_evaluated else None)
-        body_images_accessory_evaluated = (self.normal_body_accessory.checkState()
-                                           != PySide6.QtCore.Qt.CheckState.PartiallyChecked)
-        body_images_accessory_target = (True if self.normal_body_accessory.isChecked()
-                                        else False if body_images_accessory_evaluated else None)
-        body_images_completed = self.normal_body_completed.isChecked()
-        if category == "body_images" and body_images_completed and not (
-                body_images_cum_evaluated and body_images_accessory_evaluated):
-            QMessageBox.information(
-                self, "Complete both decisions",
-                "Before confirming none or both targets, evaluate both Cum and Accessory."
-            )
-            return
-        arousal_cnn_target = self.normal_arousal_target.currentData()
-        corruption_cnn_target = self.normal_corruption_target.currentData()
+        state = self._normal_fullbody_state_for_target() if category == "fullbody" else None
         broad_family = self.normal_clothing_broad.currentData() if category == "clothing" else None
         cover_area = self.normal_clothing_cover_area.currentData() if category == "clothing" else None
         subtags = [str(item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole)) for item in self.normal_subtags.selectedItems()]
+        if category == "body_images":
+            subtags = [
+                str(item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole))
+                for item in self.normal_subtags.selectedItems()
+            ]
+            subtags.extend(
+                str(item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole))
+                for item in self.normal_body_accessories.selectedItems()
+            )
         corruption_states = [str(item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole))
                              for item in self.normal_corruption_states.selectedItems()]
-        subtags.extend(value for value in corruption_states if value not in subtags)
+        corruption_target = corruption_states[0] if len(corruption_states) == 1 else None
+        arousal_items = self.normal_arousal_states.selectedItems()
+        arousal_target = (
+            str(arousal_items[0].data(PySide6.QtCore.Qt.ItemDataRole.UserRole))
+            if arousal_items else None
+        )
         location = self._selected_normal_location()
-        if (not tag or (category == "fullbody" and not state)
-                or (category == "clothing" and (not broad_family or not cover_area))):
+        source_location = row.get("source_confirmed_location")
+        if location is None:
+            location_selection_state = "cleared"
+        elif source_location is not None and location == source_location:
+            location_selection_state = "inherited"
+        else:
+            location_selection_state = "override"
+        location_override = location_selection_state in {"override", "cleared"}
+        if (not tag or (category == "clothing" and (not broad_family or not cover_area))):
             QMessageBox.information(
                 self, "Complete crop tags",
-                "Choose a main tag, the applicable Fullbody state, and a Clothing cover area when needed."
+                "Choose a human Main Tag and a Clothing cover area when needed."
             )
             return
         try:
             self.database.save_normal_crop_choice(
                 int(row["id"]), category, tag if category == "body_images" else None,
                 main_tag=tag, fullbody_state=state, subtags=subtags, location=location,
+                location_override=location_override,
+                location_selection_state=location_selection_state,
                 clothing_broad_family=broad_family, clothing_cover_area=cover_area,
                 body_images_cnn_target=None,
-                body_images_cum_target=body_images_cum_target,
-                body_images_cum_evaluated=body_images_cum_evaluated,
-                body_images_accessory_target=body_images_accessory_target,
-                body_images_accessory_evaluated=body_images_accessory_evaluated,
-                body_images_completed=body_images_completed,
-                fullbody_cnn_target=fullbody_cnn_target,
-                arousal_cnn_target=arousal_cnn_target,
-                corruption_cnn_target=corruption_cnn_target)
-            example_ids = self.database.confirm_normal_crop_classification(int(row["id"]))
+                arousal_cnn_target=arousal_target,
+                corruption_cnn_target=corruption_target,
+                clothing_broad_cnn_target=broad_family,
+                clothing_fine_cnn_target=tag if category == "clothing" else None)
+            readiness = self.database.normal_confirmation_readiness(int(row["id"]))
+            self.database.confirm_normal_crop_human_tags(int(row["id"]))
+            if not readiness["ready"]:
+                blockers = [
+                    blocker for blocker in readiness["missing"]
+                    if blocker != "Missing required Corruption State"
+                ]
+                if blockers:
+                    raise ValueError(" ".join(blockers))
+            missing_corruption = "Missing required Corruption State" in readiness["missing"]
             self._normal_drafts.pop(int(row["id"]), None)
             self.database.discard_normal_processing_draft(int(row["id"]))
             row.update({"category": category, "chosen_category": category,
                         "body_image_main_tag": tag if category == "body_images" else None,
                         "normal_main_tag": tag, "normal_fullbody_state": state,
-                        "normal_fullbody_cnn_target": fullbody_cnn_target,
-                        "normal_body_images_cum_target": body_images_cum_target,
-                        "normal_body_images_cum_evaluated": body_images_cum_evaluated,
-                        "normal_body_images_accessory_target": body_images_accessory_target,
-                        "normal_body_images_accessory_evaluated": body_images_accessory_evaluated,
-                        "normal_body_images_completed": body_images_completed,
-                        "normal_arousal_cnn_target": arousal_cnn_target,
-                        "normal_corruption_cnn_target": corruption_cnn_target,
                         "normal_subtags": subtags, "normal_location_value": location,
+                        "normal_body_accessories": [
+                            value for value in subtags
+                            if value in {"pasties", "nc", "pp", "pw", "pc", "bp"}
+                        ],
                         "normal_clothing_broad_family": broad_family,
                         "normal_clothing_cover_area": cover_area,
-                        "normal_confirmed": True})
+                        "normal_confirmed": True, "normal_training_eligible": False})
             item.setData(PySide6.QtCore.Qt.ItemDataRole.UserRole, row)
             item.setText(f"{category.replace('_', ' ').title()}\nConfirmed · select to export")
-            self.status_label.showMessage(
-                f"Classification confirmed · {len(example_ids)} task-specific training example(s) recorded"
-            )
+            message = "Human tags confirmed · export a current crop to derive eligible CNN targets"
+            if missing_corruption:
+                message = (
+                    "Human tags confirmed · crop export remains available; add Corruption State "
+                    "before creating the affected CNN training targets"
+                )
+            self.status_label.showMessage(message)
             self._refresh_normal_gallery()
-            self._move_normal_selection(1)
         except Exception as error:
             QMessageBox.warning(self, "Classification not confirmed", str(error))
 
@@ -2250,12 +2470,7 @@ class MainWindow(QMainWindow):
         if self.normal_export_worker and self.normal_export_worker.isRunning():
             QMessageBox.information(self, "Export in progress", "Wait for the current crop export to finish.")
             return
-        proposal_ids = [
-            int(item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole)["id"])
-            for index in range(self.normal_gallery.count())
-            for item in [self.normal_gallery.item(index)]
-            if item.data(PySide6.QtCore.Qt.ItemDataRole.UserRole) and item.isSelected()
-        ]
+        proposal_ids = sorted(self._normal_export_selected_ids)
         if not proposal_ids:
             return
         output_dir = QFileDialog.getExistingDirectory(self, "Choose crop output parent folder",
@@ -2266,6 +2481,17 @@ class MainWindow(QMainWindow):
             plan = build_normal_output_plan(self.database, output_dir, proposal_ids)
         except Exception as error:
             QMessageBox.critical(self, "Crop export preview failed", str(error))
+            return
+        if plan["skipped_count"]:
+            skipped = "\n".join(
+                f"#{row['proposal_id']}: {row['reason']}"
+                for row in plan["skipped"]
+            )
+            QMessageBox.warning(
+                self,
+                "Selected crops not exportable",
+                "No crops were started. Resolve the exclusions and retry:\n\n" + skipped,
+            )
             return
         for item in plan["items"]:
             item["remove_background"] = item.get("category") == "fullbody"
@@ -2324,12 +2550,28 @@ class MainWindow(QMainWindow):
         failure_text = "\n".join(
             f"#{row['proposal_id']}: {row['reason']}" for row in result["failures"][:5]
         )
+        revalidation_text = "\n".join(
+            f"#{row['proposal_id']}: {row['reason']}"
+            for row in result.get("revalidation_skipped", [])[:5]
+        )
+        training_failures = result.get("training_failures", [])
+        training_failure_text = "\n".join(
+            f"#{row['proposal_id']}: {row['reason']}" for row in training_failures[:5]
+        )
+        stopped_text = (
+            f"\nStopped during revalidation: {result.get('revalidation_skipped_count', 0)}\n"
+            f"{revalidation_text}"
+            if result.get("revalidation_skipped")
+            else ""
+        )
         QMessageBox.information(
             self, "Crop export summary",
             f"Exported: {result['written_count']}\n"
             f"Failed: {result['failure_count']}\nSkipped: {result['skipped_count']}\n"
+            f"Training target failures: {result.get('training_failure_count', 0)}\n"
             f"Cancelled: {len(result['cancelled_ids'])} remaining crop(s)\n\n"
-            f"{failure_text}\n\nFullbody crops are not exported unless they have transparent backgrounds.",
+            f"{failure_text}{stopped_text}\n{training_failure_text}\n\n"
+            "Fullbody crops are not exported unless they have transparent backgrounds.",
         )
 
     def _normal_export_failed(self, message):
@@ -2514,7 +2756,8 @@ class MainWindow(QMainWindow):
         self.status_label.showMessage("Analyzing indexed new/changed images; all results require human review")
         self.analysis_worker = AnalysisWorker(self.config.database_path, folder,
                                               self.config.clothing_classifier_checkpoint,
-                                              self.config.clothing_classifier_class_map)
+                                              self.config.clothing_classifier_class_map,
+                                              self.config.yolo_checkpoint)
         self.analysis_worker.progress.connect(self._analysis_progress)
         self.analysis_worker.completed.connect(self._analysis_completed)
         self.analysis_worker.failed.connect(self._analysis_failed)
@@ -2559,6 +2802,14 @@ class MainWindow(QMainWindow):
         self.analyze_button.setEnabled(True)
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
+        if ("YOLO model compatibility check failed" in message
+                or "YOLO preflight failed" in message):
+            self.progress.setFormat("YOLO compatibility check failed")
+            self.status_label.showMessage(
+                "Folder scan completed · YOLO model compatibility check failed · "
+                "image inference not started")
+            QMessageBox.critical(self, "YOLO model compatibility check failed", message)
+            return
         self.progress.setFormat("Analysis failed")
         self.status_label.showMessage("Analysis failed")
         QMessageBox.critical(self, "Analysis failed", message)
@@ -3043,9 +3294,35 @@ class MainWindow(QMainWindow):
             self.reject_box_button.setText("Restore detection" if selected_box.get("origin") == "rejected"
                                            else "Mark invalid")
 
+    def _confirm_professional_source_location(self):
+        if not getattr(self, "_active_source_id", None):
+            QMessageBox.information(self, "Source location", "Select a source image first.")
+            return
+        location = self.professional_source_location_combo.currentData()
+        if not location:
+            QMessageBox.information(self, "Source location", "Choose a canonical source location.")
+            return
+        try:
+            if not hasattr(self.database, "confirm_source_location"):
+                raise RuntimeError("Source location persistence is unavailable.")
+            self.database.confirm_source_location(int(self._active_source_id), str(location))
+            self.status_label.showMessage(
+                f"Confirmed source location '{location}' · inherited by all BBoxes on this source")
+            self._refresh_normal_gallery()
+        except Exception as error:
+            QMessageBox.warning(self, "Could not confirm source location", str(error))
+
     def _refresh_professional_inspector(self, box: dict | None):
         if not hasattr(self, "inspector_original"):
             return
+        if getattr(self, "_active_source_id", None):
+            if hasattr(self.database, "confirmed_source_location"):
+                confirmed = self.database.confirmed_source_location(int(self._active_source_id))
+                self.professional_source_location_combo.blockSignals(True)
+                index = self.professional_source_location_combo.findData(confirmed)
+                self.professional_source_location_combo.setCurrentIndex(index if index >= 0 else 0)
+                self.professional_source_location_combo.blockSignals(False)
+        self.inspector_class_status.clear()
         if not box:
             self.inspector_original.setText("Select a detection")
             self.inspector_corrected.setText("Corrected class: none")
@@ -3101,8 +3378,12 @@ class MainWindow(QMainWindow):
         registry_path = Path(__file__).resolve().parents[2] / "TrainingDatasetStudio" / "registries" / "yolo_detector_v1.json"
         try:
             registry = json.loads(registry_path.read_text(encoding="utf-8"))
+            original_class = str(box.get("original_class_name") or box.get("class_name") or "")
+            policy_targets = legacy_yolo_correction_targets(original_class)
             classes = [(int(row["id"]), str(row["name"])) for row in registry["classes"]
-                       if str(row["name"]) != "action_event"]
+                       if str(row["name"]) != "action_event"
+                       and (policy_targets is None or
+                            (int(row["id"]), str(row["name"])) in policy_targets)]
         except Exception as error:
             logger.exception("Could not load the active YOLO correction registry")
             classes = []
@@ -3116,7 +3397,13 @@ class MainWindow(QMainWindow):
                       if str(self.inspector_class_combo.itemText(i)).replace(" ", "_").casefold()
                       == current.casefold()), -1)
         if index < 0:
-            self.inspector_class_combo.setCurrentIndex(0)
+            if current:
+                self.inspector_class_combo.addItem(
+                    current.replace("_", " ").title(), None)
+                self.inspector_class_combo.setCurrentIndex(
+                    self.inspector_class_combo.count() - 1)
+            else:
+                self.inspector_class_combo.setCurrentIndex(0)
             self.inspector_class_combo.setToolTip(
                 "No approved 31-class registry value matches this legacy YOLO detection. "
                 "Do not infer or silently remap the class."
@@ -3125,12 +3412,48 @@ class MainWindow(QMainWindow):
             self.inspector_class_combo.setCurrentIndex(index)
             self.inspector_class_combo.setToolTip("")
         self.inspector_class_combo.blockSignals(False)
+        self._update_inspector_class_save_enabled()
+
+    def _update_inspector_class_save_enabled(self, *_):
+        current = self.detection_list.currentItem()
+        detection_id = (
+            int(current.data(PySide6.QtCore.Qt.ItemDataRole.UserRole))
+            if current is not None else None
+        )
+        box = next(
+            (row for row in getattr(self, "_all_detection_boxes", [])
+             if int(row["id"]) == detection_id),
+            None,
+        )
+        selected_class_id = self.inspector_class_combo.currentData()
+        selected_class_name = (
+            self.inspector_class_combo.currentText().replace(" ", "_").casefold()
+        )
+        current_class_id = (
+            box.get("annotation_class_id") if box else None
+        )
+        if current_class_id is None and box:
+            current_class_id = box.get("class_id")
+        current_class_name = str(
+            (box.get("annotation_class_name") or box.get("class_name") or "")
+            if box else ""
+        ).casefold()
+        class_changed = (
+            selected_class_id is not None
+            and (
+                selected_class_name != current_class_name
+                or current_class_id is None
+                or int(selected_class_id) != int(current_class_id)
+            )
+        )
         self.inspector_class_button.setEnabled(
-            box.get("proposal_id") is not None
-            and self.inspector_class_combo.currentData() is not None
+            box is not None
+            and box.get("proposal_id") is not None
+            and class_changed
         )
 
     def _save_inspector_class_correction(self):
+        self.inspector_class_status.clear()
         class_id = self.inspector_class_combo.currentData()
         current = self.detection_list.currentItem()
         if current is None or class_id is None:
@@ -3166,7 +3489,6 @@ class MainWindow(QMainWindow):
             self.database.save_yolo_annotation_correction(
                 int(proposal_id), int(class_id), "newassetapp_yolo_detector_v1",
                 bbox_xyxy=requested_bbox)
-            self.status_label.showMessage("YOLO annotation correction saved")
             self._refresh_navigation()
             if self._active_source_id:
                 self._all_detection_boxes = self.database.detections_for_source(self._active_source_id)
@@ -3174,6 +3496,8 @@ class MainWindow(QMainWindow):
             self._refresh_normal_gallery()
             if self.normal_gallery.currentItem():
                 self._normal_selection_changed(self.normal_gallery.currentItem(), None)
+            self.status_label.showMessage("YOLO annotation correction saved")
+            self.inspector_class_status.setText("YOLO class correction saved.")
         except Exception as error:
             logger.exception("Could not save Inspector class correction proposal_id=%s", proposal_id)
             QMessageBox.warning(self, "Could not save class correction",
@@ -3308,7 +3632,10 @@ class MainWindow(QMainWindow):
                 self.gallery_frame.setMinimumWidth(170)
                 self.detail_frame.setMinimumWidth(300)
                 self.professional_splitter.setSizes([130, 180, max(450, usable - 310)])
-                self.normal_splitter.setSizes([230, max(400, usable - 230)])
+                remaining = max(760, usable - 230)
+                self.normal_splitter.setSizes([
+                    220, max(400, int(remaining * 0.55)), max(360, int(remaining * 0.45))
+                ])
                 self.gallery_title.setText("Images")
                 self.gallery.setIconSize(PySide6.QtCore.QSize(112, 86))
                 self.gallery.setGridSize(PySide6.QtCore.QSize(145, 148))
@@ -3330,7 +3657,7 @@ class MainWindow(QMainWindow):
                 self.gallery_frame.setMinimumWidth(220)
                 self.detail_frame.setMinimumWidth(360)
                 self.professional_splitter.setSizes([150, 270, 890])
-                self.normal_splitter.setSizes([330, 930])
+                self.normal_splitter.setSizes([330, 640, 420])
                 self.gallery_title.setText("Source images")
                 self.gallery.setIconSize(PySide6.QtCore.QSize(148, 112))
                 self.gallery.setGridSize(PySide6.QtCore.QSize(180, 176))
@@ -3349,7 +3676,6 @@ class MainWindow(QMainWindow):
                 )
                 self.normal_export_button.setText("Export selected crops")
             compact_height = height < 650
-            self.normal_intro.setVisible(not compact_height)
             self.nav_note.setVisible(not compact_height and width >= 1000)
             self.review_hint.setVisible(height >= 650)
         current = self.gallery.currentItem()

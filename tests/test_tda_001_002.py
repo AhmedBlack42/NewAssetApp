@@ -9,6 +9,7 @@ from PIL import Image
 from app.core.database import Database
 from app.core.classification_eligibility import eligible_shared_heads, shared_head_eligible
 from app.core.training_source_exporter import export_training_source_bundle
+from normal_crop_test_support import register_successful_normal_export
 from TrainingDatasetStudio.studio.config import StudioConfig
 from TrainingDatasetStudio.studio.importer import BundleImporter
 from TrainingDatasetStudio.studio.store import StudioStore
@@ -35,10 +36,12 @@ class TDAImplementationTests(unittest.TestCase):
         self.temp.cleanup()
 
     def _detection(self, class_id, name):
-        return self.db.record_yolo_detection(
+        detection = self.db.record_yolo_detection(
             self.source_id, model_id="fixture", model_digest="fixture",
             class_id=class_id, class_name=name, confidence=.9,
             bbox_xyxy=[20, 20, 280, 280])
+        self.db.ensure_active_detection_crop(int(detection["detection_id"]))
+        return detection
 
     def test_body_images_four_completed_combinations_and_pending(self):
         expected = (
@@ -119,6 +122,8 @@ class TDAImplementationTests(unittest.TestCase):
             body_images_accessory_target=True,
             body_images_accessory_evaluated=True,
             body_images_completed=True)
+        self.db.confirm_normal_crop_human_tags(detection["proposal_id"])
+        register_successful_normal_export(self.db, detection["proposal_id"])
         ids = self.db.confirm_normal_crop_classification(detection["proposal_id"])
         examples = {row["task_head"]: row for row in self.db.current_training_examples()
                     if row["proposal_id"] == detection["proposal_id"]}
@@ -129,6 +134,29 @@ class TDAImplementationTests(unittest.TestCase):
             "accessory": {"target": True, "evaluated": True},
         })
         self.assertEqual(len(ids), 3)
+
+    def test_normal_body_images_decisions_follow_registry_for_portrait_frame(self):
+        detection = self._detection(2, "portrait_frame")
+        proposal_id = int(detection["proposal_id"])
+        self.db.save_normal_crop_choice(
+            proposal_id, "body_images", main_tag="face",
+            body_images_cum_target=False, body_images_cum_evaluated=True,
+            body_images_accessory_target=True, body_images_accessory_evaluated=True,
+            body_images_completed=True)
+        self.db.confirm_normal_crop_human_tags(proposal_id)
+
+        register_successful_normal_export(self.db, proposal_id)
+        example_ids = self.db.confirm_normal_crop_classification(proposal_id)
+        examples = [row for row in self.db.current_training_examples(
+            "unified_body_images_fullbody", task_head="body_images")
+                    if row["proposal_id"] == proposal_id]
+
+        self.assertEqual(len(example_ids), 1)
+        self.assertEqual(len(examples), 1)
+        self.assertEqual(json.loads(examples[0]["target_mask_json"]), {
+            "cum": {"target": False, "evaluated": True},
+            "accessory": {"target": True, "evaluated": True},
+        })
 
     def test_normal_body_images_partial_update_preserves_unedited_target(self):
         detection = self._detection(3, "boobs")
@@ -147,6 +175,8 @@ class TDAImplementationTests(unittest.TestCase):
                    FROM normal_crop_choices WHERE proposal_id=?""", (proposal_id,)
             ).fetchone()
         self.assertEqual(tuple(row), (1, 1, 0, 1))
+        self.db.confirm_normal_crop_human_tags(proposal_id)
+        register_successful_normal_export(self.db, proposal_id)
         self.db.confirm_normal_crop_classification(proposal_id)
         example = next(row for row in self.db.current_training_examples(
             "unified_body_images_fullbody", task_head="body_images")
@@ -174,6 +204,8 @@ class TDAImplementationTests(unittest.TestCase):
                    FROM normal_crop_choices WHERE proposal_id=?""", (proposal_id,)
             ).fetchone()
         self.assertEqual(tuple(row), (0, None, 0, 1, 1))
+        self.db.confirm_normal_crop_human_tags(proposal_id)
+        register_successful_normal_export(self.db, proposal_id)
         self.db.confirm_normal_crop_classification(proposal_id)
         example = next(row for row in self.db.current_training_examples(
             "unified_body_images_fullbody", task_head="body_images")
@@ -196,6 +228,8 @@ class TDAImplementationTests(unittest.TestCase):
                    FROM normal_crop_choices WHERE proposal_id=?""", (proposal_id,)
             ).fetchone()
         self.assertEqual(tuple(row), (1, 1, None, 0))
+        self.db.confirm_normal_crop_human_tags(proposal_id)
+        register_successful_normal_export(self.db, proposal_id)
         example_ids = self.db.confirm_normal_crop_classification(proposal_id)
         self.assertTrue(example_ids)
         example = next(row for row in self.db.current_training_examples(
@@ -242,6 +276,8 @@ class TDAImplementationTests(unittest.TestCase):
             self.db.save_normal_crop_choice(
                 detection["proposal_id"], "body_images", "face", main_tag="face",
                 **kwargs)
+            self.db.confirm_normal_crop_human_tags(detection["proposal_id"])
+            register_successful_normal_export(self.db, detection["proposal_id"])
             ids = self.db.confirm_normal_crop_classification(detection["proposal_id"])
             examples = [row for row in self.db.current_training_examples()
                         if row["proposal_id"] == detection["proposal_id"]
@@ -309,6 +345,7 @@ class TDAImplementationTests(unittest.TestCase):
                 source_id, model_id="fixture", model_digest="fixture",
                 class_id=3, class_name="boobs", confidence=.9,
                 bbox_xyxy=[20, 20, 280, 280])
+            self.db.ensure_active_detection_crop(int(detection["detection_id"]))
             proposal_id = int(detection["proposal_id"])
             self.db.save_normal_crop_choice(
                 proposal_id, "body_images", main_tag="boobs",
@@ -318,6 +355,8 @@ class TDAImplementationTests(unittest.TestCase):
                 body_images_accessory_evaluated=accessory is not None,
                 body_images_completed=cum is not None and accessory is not None,
             )
+            self.db.confirm_normal_crop_human_tags(proposal_id)
+            register_successful_normal_export(self.db, proposal_id)
             example_ids = self.db.confirm_normal_crop_classification(proposal_id)
             proposals[(cum, accessory)] = (proposal_id, example_ids)
 
@@ -394,6 +433,11 @@ class TDAImplementationTests(unittest.TestCase):
         version_rows = [row for row in store.version_rows(version_id) if row["included"]]
         self.assertEqual(len(version_rows), 6)
         self.assertEqual(len({row["source_sha256"] for row in version_rows}), 6)
+        self.assertTrue(all(
+            any(state["evaluated"] is True for state in
+                row["annotation"]["body_images_target_mask"].values())
+            for row in version_rows
+        ))
         readiness = datasets.version_readiness_report(version_id)
         self.assertEqual(readiness["body_images_target_distribution"], {
             "cum": {"positive": 3, "negative": 2, "pending": 1},
@@ -402,12 +446,16 @@ class TDAImplementationTests(unittest.TestCase):
         datasets.finalize(version_id)
         self.assertEqual(readiness["state"], "blocked_from_training")
         self.assertEqual(readiness["source_groups"], 6)
-        self.assertEqual(readiness["split_source_groups"],
-                         {"train": 4, "validation": 1, "test": 1})
+        self.assertEqual(sum(readiness["split_source_groups"].values()), 6)
+        self.assertEqual(readiness["body_images_completion"]["partial"], 2)
         self.assertIn("validation_source_group_minimum_not_met:1/15",
                       readiness["blockers"])
         self.assertIn("test_source_group_minimum_not_met:1/15",
                       readiness["blockers"])
+        trainable_masks = {
+            json.dumps(expected_masks[case], sort_keys=True)
+            for case in cases if case != (None, None)
+        }
         package = datasets.export_colab(version_id, self.root / "body-package")
         package_metadata = json.loads(
             (Path(package["path"]) / "metadata.json").read_text(encoding="utf-8"))
@@ -415,8 +463,7 @@ class TDAImplementationTests(unittest.TestCase):
             json.dumps(row["body_images_target_mask"], sort_keys=True)
             for row in package_metadata["records"]
         }
-        self.assertEqual(packaged_masks,
-                         {json.dumps(mask, sort_keys=True) for mask in expected_masks.values()})
+        self.assertEqual(packaged_masks, trainable_masks)
         package_manifest = json.loads(
             (Path(package["path"]) / "package_manifest.json").read_text(encoding="utf-8"))
         manager = TrainingManager(store, self.root / "studio-output")

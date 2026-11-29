@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Iterator
 
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 TRAINING_BUNDLE_MAX_BYTES = 5_000_000_000
 SHARED_CNN_TASKS = {"body_images_classification", "fullbody_state_classification",
                     "portrait_classification", "arousal_classification", "corruption_classification"}
@@ -109,6 +109,13 @@ class StudioStore:
                 params_json TEXT NOT NULL, output_dir TEXT NOT NULL UNIQUE,
                 status TEXT NOT NULL, log_path TEXT NOT NULL, metadata_json TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, finished_at TEXT);
+              CREATE TABLE IF NOT EXISTS canonical_dataset_imports(
+                id INTEGER PRIMARY KEY, dataset_id TEXT NOT NULL, version TEXT NOT NULL,
+                kind TEXT NOT NULL, canonical_sha256 TEXT NOT NULL,
+                source_path TEXT NOT NULL, studio_path TEXT NOT NULL,
+                manifest_json TEXT NOT NULL,
+                imported_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(dataset_id,version));
             """)
             columns = {row["name"] for row in db.execute("PRAGMA table_info(datasets)")}
             if "training_bundle_id" not in columns:
@@ -247,10 +254,16 @@ class StudioStore:
             return None
         task = str(record["task"])
         bundle_task = "shared_cnn" if task in SHARED_CNN_TASKS else task
+        model_id = str(record["model_id"] or "")
+        segment_model_id = ("unified_body_images_fullbody_cnn"
+                            if task in SHARED_CNN_TASKS else model_id)
         label = str(record["class_label"] or "").strip()
         registry_id = str(record["registry_id"] or "").strip()
         registry_version = str(record["registry_version"] or "").strip()
-        model_id = str(record["model_id"] or "")
+        segment_registry_id = ("newassetapp_unified_body_images_fullbody"
+                               if task in SHARED_CNN_TASKS else registry_id)
+        segment_registry_version = (registry_version
+                                    if task in SHARED_CNN_TASKS else registry_version)
         try:
             annotation = json.loads(record["annotation_json"])
             empty_yolo = (task in {"yolo_detection", "yolo_detector"}
@@ -427,7 +440,9 @@ class StudioStore:
         if record_bytes > max_bytes:
             raise ValueError(f"Complete training record is {record_bytes} bytes, over the 5,000,000,000-byte segment cap.")
         if existing and (existing["task"], existing["model_id"] or "", existing["registry_id"],
-                         existing["registry_version"]) == (bundle_task, model_id, registry_id, registry_version):
+                         existing["registry_version"]) == (bundle_task, segment_model_id,
+                                                            segment_registry_id,
+                                                            segment_registry_version):
             old_record_bytes = int(existing["existing_record_bytes"] or 0)
             updated_size = int(existing["size_bytes"]) - old_record_bytes + record_bytes
             if updated_size <= int(existing["max_bytes"]):
@@ -449,7 +464,8 @@ class StudioStore:
                        "size_bytes=MAX(0,size_bytes-?),"
                        "state=CASE WHEN size_bytes-? < max_bytes THEN 'open' ELSE 'full' END WHERE id=?",
                        (int(existing["existing_record_bytes"] or 0), int(existing["existing_record_bytes"] or 0), int(existing["id"])))
-        pool_key = (bundle_task, model_id or None, registry_id, registry_version)
+        pool_key = (bundle_task, segment_model_id or None,
+                    segment_registry_id, segment_registry_version)
         bundle = db.execute("""SELECT * FROM training_bundles WHERE task=? AND model_id IS ?
                             AND registry_id=? AND registry_version=? AND max_bytes=?
                             AND size_bytes<=max_bytes-?
@@ -460,14 +476,15 @@ class StudioStore:
                                    WHERE task=? AND model_id IS ? AND registry_id=? AND registry_version=?""",
                                     pool_key).fetchone()[0])
             series_key = hashlib.sha256(json.dumps(
-                [model_id, registry_id, registry_version],
+                [segment_model_id, segment_registry_id, segment_registry_version],
                 separators=(",", ":"), ensure_ascii=False,
             ).encode("utf-8")).hexdigest()
             key = f"{bundle_task}:{series_key}:batch{number:04d}"
             cursor = db.execute("""INSERT INTO training_bundles(bundle_key,task,model_id,registry_id,
                                  registry_version,bundle_number,capacity,record_count,state,max_bytes)
                                  VALUES(?,?,?,?,?,?,0,0,'open',?)""",
-                                (key, bundle_task, model_id or None, registry_id, registry_version,
+                                 (key, bundle_task, segment_model_id or None,
+                                 segment_registry_id, segment_registry_version,
                                  number, int(max_bytes)))
             bundle_id, count = int(cursor.lastrowid), 0
         else:
@@ -508,7 +525,7 @@ class StudioStore:
         with self.connect() as db:
             rows = db.execute("""SELECT dvr.*,r.task,r.class_label,r.target_class_id,r.media_path,
                                       r.source_sha256,r.source_width,r.source_height,r.original_json,r.annotation_json,
-                                      r.status,r.reason,r.human_confirmed,r.training_eligible
+                                      r.source_project_id,r.status,r.reason,r.human_confirmed,r.training_eligible
                                FROM dataset_version_records dvr JOIN records r ON r.id=dvr.record_id
                                WHERE dvr.version_id=? ORDER BY dvr.record_id""", (int(version_id),)).fetchall()
         values = []

@@ -275,6 +275,7 @@ def _record_rows(database: Database) -> tuple[list[dict], list[dict]]:
                 "record_id": f"training_example:{item.get('id')}",
                 "task": str(item.get("task_head") or item.get("task")),
                 "reason": item["_training_block_reason"],
+                "_proposal_id": int(item["proposal_id"]) if item.get("proposal_id") else None,
             })
             continue
         source_task = str(item.get("task"))
@@ -461,11 +462,39 @@ def export_training_source_bundle(database: Database,
                     ).fetchone()
                     if row:
                         bbox_review_rows[review_id] = dict(row)
-            proposal_ids = sorted({int(item["proposal_id"]) for item in candidates if item.get("proposal_id")})
+            proposal_ids = sorted(
+                {int(item["proposal_id"]) for item in candidates if item.get("proposal_id")}
+                | {int(item["_proposal_id"]) for item in excluded if item.get("_proposal_id")}
+            )
             for proposal_id in proposal_ids:
                 rows = connection.execute("SELECT * FROM correction_records WHERE proposal_id=? ORDER BY id",
                                           (proposal_id,)).fetchall()
                 correction_history[proposal_id] = [dict(row) for row in rows]
+            source_group_rows: dict[int, list[dict]] = {}
+            for offset in range(0, len(proposal_ids), 500):
+                batch = proposal_ids[offset:offset + 500]
+                placeholders = ",".join("?" for _ in batch)
+                rows = connection.execute(
+                    f"""SELECT membership.proposal_id,grp.id group_id,grp.name
+                        FROM photoshoot_memberships membership
+                        JOIN photoshoot_groups grp ON grp.id=membership.group_id
+                        WHERE membership.proposal_id IN ({placeholders})
+                        ORDER BY membership.proposal_id,grp.id""", batch
+                ).fetchall()
+                for row in rows:
+                    source_group_rows.setdefault(int(row["proposal_id"]), []).append({
+                        "group_id": str(row["group_id"]),
+                        "name": str(row["name"]),
+                    })
+            source_group_membership_by_proposal = {
+                proposal_id: {
+                    "schema_version": 1,
+                    "source": "newassetapp.photoshoot_memberships",
+                    "status": "verified" if source_group_rows.get(proposal_id) else "unknown",
+                    "groups": source_group_rows.get(proposal_id, []),
+                }
+                for proposal_id in proposal_ids
+            }
             detection_ids = sorted({int(item["detection_id"]) for item in candidates
                                     if item.get("detection_id")})
             detection_rows: dict[int, dict] = {}
@@ -735,11 +764,28 @@ def export_training_source_bundle(database: Database,
                     "taxonomy_version": item.get("taxonomy_version"),
                     "output_group": output_group,
                     "human_confirmed_labels": list(item.get("human_confirmed_labels") or []),
-                    "location": (provenance.get("location") if isinstance(provenance, dict) else None),
+                    "location": (
+                        item.get("normal_location_value")
+                        if item.get("workflow") == "normal_processing"
+                        else provenance.get("location") if isinstance(provenance, dict) else None
+                    ),
                     **({"body_images_target_mask": target_mask}
                        if item["task"] == "body_images" else {}),
                 },
             }
+            if item.get("workflow") == "normal_processing":
+                try:
+                    normal_subtags = json.loads(item.get("normal_subtags_json") or "[]")
+                except (TypeError, json.JSONDecodeError):
+                    normal_subtags = []
+                labels["structured"]["human_classification"] = {
+                    "category": item.get("normal_category"),
+                    "main_tag": item.get("normal_main_tag"),
+                    "subtags": normal_subtags,
+                    "location": item.get("normal_location_value"),
+                    "taxonomy_version": item.get("normal_taxonomy_version"),
+                    "human_confirmed": bool(item.get("human_confirmed")),
+                }
             record = {
                 "record_id": record_id,
                 "task": task_name,
@@ -788,6 +834,27 @@ def export_training_source_bundle(database: Database,
                 },
             }
             records.append(record)
+
+        proposal_by_record_id = {
+            str(item["_record_id"]): int(item["proposal_id"])
+            for item in candidates if item.get("proposal_id")
+        }
+        proposal_by_record_id.update({
+            str(item["record_id"]): int(item["_proposal_id"])
+            for item in excluded if item.get("_proposal_id")
+        })
+        for item in records + excluded:
+            proposal_id = proposal_by_record_id.get(str(item.get("record_id") or ""))
+            if proposal_id is None:
+                continue
+            provenance = item.get("provenance")
+            if not isinstance(provenance, dict):
+                provenance = {}
+            provenance["source_group_membership"] = source_group_membership_by_proposal[proposal_id]
+            item["provenance"] = provenance
+            item.pop("_proposal_id", None)
+        for item in excluded:
+            item.pop("_proposal_id", None)
 
         if not records:
             reasons = sorted({entry["reason"] for entry in excluded})

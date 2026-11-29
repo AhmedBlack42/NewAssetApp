@@ -10,9 +10,12 @@ from unittest.mock import patch
 from PIL import Image
 
 from TrainingDatasetStudio.studio.datasets import DatasetError, DatasetService
+from TrainingDatasetStudio.studio.importer import _valid_body_images_target_mask
 from TrainingDatasetStudio.studio.store import StudioStore
 from TrainingDatasetStudio.studio.training import TrainingManager
-from TrainingDatasetStudio.studio.archive import inspect_colab_rar_readiness
+from TrainingDatasetStudio.studio.archive import (
+    COLAB_RAR_MIN_BYTES, inspect_colab_rar_readiness,
+)
 
 
 class DatasetLifecycleTests(unittest.TestCase):
@@ -158,6 +161,11 @@ class DatasetLifecycleTests(unittest.TestCase):
         version_id = self.datasets.create_version(dataset_id)
         self.datasets.finalize(version_id)
         package = self.datasets.export_colab(version_id, self.root / "crop-package")
+        package_manifest = json.loads(
+            (Path(package["path"]) / "package_manifest.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(package_manifest["rar_minimum_bytes"], 500_000_000)
+        self.assertEqual(package_manifest["rar_status"], "staged_directory_only")
         output = next((Path(package["path"]) / "dataset" / "images" / "train" / "top").glob("*.jpg"))
         with Image.open(output) as exported:
             self.assertEqual(exported.size, (20, 20))
@@ -224,6 +232,102 @@ class DatasetLifecycleTests(unittest.TestCase):
             self.datasets._assert_source_grouping(
                 set(source_by_record), source_by_record,
                 {**splits, 2: "test" if splits[1] != "test" else "train"})
+
+    def test_verified_photoshoot_memberships_join_split_groups(self):
+        version_id, _ = self._create_dataset_version(record_count=100)
+        with self.store.connect() as db:
+            dataset_id = db.execute(
+                "SELECT dataset_id FROM dataset_versions WHERE id=?", (version_id,)
+            ).fetchone()["dataset_id"]
+        rows = self.store.version_rows(version_id)
+        selected = rows[:3]
+        for index, row in enumerate(selected):
+            original = json.loads(row["original_json"])
+            original["provenance"] = {
+                "source_group_membership": {
+                    "schema_version": 1,
+                    "source": "newassetapp.photoshoot_memberships",
+                    "status": "verified",
+                    "groups": [{"group_id": "shoot-1", "name": "Shoot 1"}],
+                },
+            }
+            project_id = "project-one" if index < 2 else "project-two"
+            with self.store.connect() as db:
+                db.execute(
+                    "UPDATE records SET original_json=?,source_project_id=? WHERE id=?",
+                    (json.dumps(original), project_id, int(row["record_id"])),
+                )
+
+        record_ids = [int(row["record_id"]) for row in selected]
+        with self.assertRaisesRegex(DatasetError, "would leak"):
+            self.datasets.create_version(
+                dataset_id,
+                split_overrides={record_ids[0]: "train", record_ids[1]: "test"},
+            )
+
+        grouped_version_id = self.datasets.create_version(dataset_id)
+        grouped_rows = {
+            int(row["record_id"]): row for row in self.store.version_rows(grouped_version_id)
+        }
+        group_keys = self.datasets._split_group_keys(list(grouped_rows.values()))
+        self.assertEqual(group_keys[record_ids[0]], group_keys[record_ids[1]])
+        self.assertNotEqual(group_keys[record_ids[0]], group_keys[record_ids[2]])
+        self.assertEqual(grouped_rows[record_ids[0]]["split"],
+                         grouped_rows[record_ids[1]]["split"])
+
+        readiness = self.datasets.version_readiness_report(grouped_version_id)
+        self.assertEqual(readiness["source_groups"], 99)
+        self.assertIn("source_group_minimum_not_met:99/100", readiness["blockers"])
+        conflicting_split = (
+            "test" if grouped_rows[record_ids[0]]["split"] != "test" else "train"
+        )
+        with self.assertRaisesRegex(DatasetError, "must stay in one dataset split"):
+            self.datasets.set_split(grouped_version_id, record_ids[1], conflicting_split)
+        self.datasets.set_record_inclusion(
+            grouped_version_id, record_ids[1], False, "temporary exclusion")
+        self.datasets.set_record_inclusion(grouped_version_id, record_ids[1], True)
+        restored_rows = {
+            int(row["record_id"]): row for row in self.store.version_rows(grouped_version_id)
+        }
+        self.assertEqual(restored_rows[record_ids[0]]["split"],
+                         restored_rows[record_ids[1]]["split"])
+
+    def test_custom_split_ratio_is_persisted_and_used_by_readiness(self):
+        source_by_record = {index: f"source-{index}" for index in range(100)}
+        ratios = {"train": .8, "validation": .1, "test": .1}
+        splits = self.datasets._assign_splits(source_by_record, 42, ratios)
+        counts = {split: sum(value == split for value in splits.values()) for split in ("train", "validation", "test")}
+        self.assertEqual(counts, {"train": 80, "validation": 10, "test": 10})
+        minimums = self.datasets._minimum_split_groups(ratios)
+        self.assertEqual(minimums, {"train": 80, "validation": 10, "test": 10})
+
+    def test_body_images_target_is_trainable_when_either_head_is_evaluated(self):
+        completed = [
+            {"cum": {"target": True, "evaluated": True},
+             "accessory": {"target": True, "evaluated": True}},
+            {"cum": {"target": True, "evaluated": True},
+             "accessory": {"target": False, "evaluated": True}},
+            {"cum": {"target": False, "evaluated": True},
+             "accessory": {"target": True, "evaluated": True}},
+            {"cum": {"target": False, "evaluated": True},
+             "accessory": {"target": False, "evaluated": True}},
+        ]
+        partially_evaluated = [
+            {"cum": {"target": True, "evaluated": True},
+             "accessory": {"target": None, "evaluated": False}},
+            {"cum": {"target": None, "evaluated": False},
+             "accessory": {"target": True, "evaluated": True}},
+        ]
+        unevaluated = [
+            {"cum": {"target": None, "evaluated": False},
+             "accessory": {"target": None, "evaluated": False}},
+        ]
+        for mask in completed:
+            self.assertTrue(_valid_body_images_target_mask(mask, require_evaluated=True))
+        for mask in partially_evaluated:
+            self.assertTrue(_valid_body_images_target_mask(mask, require_evaluated=True))
+        for mask in unevaluated:
+            self.assertFalse(_valid_body_images_target_mask(mask, require_evaluated=True))
 
     def test_explicit_negative_body_images_mask_can_be_finalized(self):
         media_path = self.root / "negative.png"
@@ -325,22 +429,32 @@ class DatasetLifecycleTests(unittest.TestCase):
         manager = TrainingManager(self.store, self.root / "runs")
         with self.assertRaisesRegex(ValueError, "source-group coverage"):
             manager.start(version_id, package_root, "model", None, {},
-                          confirmed=False, dry_run=True)
+                          confirmed=True, dry_run=False)
         with self.store.connect() as db:
             count = db.execute("SELECT COUNT(*) FROM training_runs").fetchone()[0]
         self.assertEqual(count, 0)
 
-    def test_rar_readiness_does_not_call_small_package_ready(self):
+    def test_rar_readiness_does_not_call_a_folder_an_archive(self):
         package_root = self.root / "small-package"
         package_root.mkdir()
         (package_root / "data.bin").write_bytes(b"fixture")
+        (package_root / "package_manifest.json").write_text(json.dumps({
+            "files": {
+                "data.bin": {
+                    "sha256": hashlib.sha256(b"fixture").hexdigest(),
+                    "bytes": len(b"fixture"),
+                },
+            },
+        }), encoding="utf-8")
         with patch("TrainingDatasetStudio.studio.archive.find_rar_writer",
                    return_value="existing-rar-writer.exe"):
             readiness = inspect_colab_rar_readiness(package_root)
 
-        self.assertEqual(readiness["status"], "blocked")
+        self.assertEqual(readiness["status"], "ready_to_attempt")
+        self.assertEqual(readiness["minimum_rar_bytes"], 500_000_000)
+        self.assertEqual(COLAB_RAR_MIN_BYTES, 500_000_000)
         self.assertTrue(readiness["rar_available"])
-        self.assertFalse(readiness["minimum_satisfied_by_uncompressed_size"])
+        self.assertTrue(readiness["package_manifest_valid"])
         self.assertFalse(readiness["archive_size_verified"])
 
 

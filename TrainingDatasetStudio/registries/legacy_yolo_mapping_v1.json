@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "source_registry_id": "legacy_32_class_checkpoint",
+  "source_registry_version": "best.pt",
+  "target_registry_id": "newassetapp_yolo_detector_v1",
+  "target_registry_version": "1",
+  "mappings": [
+    {"source_id": 7, "source_name": "action_event", "target_id": null, "target_name": null, "mapping_type": "unresolved", "automatic": false, "reason": "No approved target class"},
+    {"source_id": 17, "source_name": "location_outdoor", "target_id": null, "target_name": null, "allowed_target_ids": [27, 28], "allowed_target_names": ["location_park", "location_beach"], "mapping_type": "human-required", "automatic": false, "reason": "User must select location_park (27) or location_beach (28)"},
+    {"source_id": 18, "source_name": "location_bed", "target_id": null, "target_name": null, "mapping_type": "unresolved", "automatic": false, "reason": "No approved target class"},
+    {"source_id": 24, "source_name": "fullbody_swim", "target_id": null, "target_name": null, "allowed_target_ids": [17, 18], "allowed_target_names": ["fullbody_swimsuit", "fullbody_bikini"], "mapping_type": "human-required", "automatic": false, "reason": "User must select fullbody_swimsuit (17) or fullbody_bikini (18)"},
+    {"source_id": 25, "source_name": "fullbody_lingerie", "target_id": 22, "target_name": "fullbody_underwear", "allowed_target_ids": [22], "allowed_target_names": ["fullbody_underwear"], "mapping_type": "approved_alias", "automatic": true, "reason": "Approved semantic alias"},
+    {"source_id": 27, "source_name": "fullbody_casual", "target_id": 20, "target_name": "fullbody_clothed", "allowed_target_ids": [20], "allowed_target_names": ["fullbody_clothed"], "mapping_type": "approved_alias", "automatic": true, "reason": "Approved semantic alias"},
+    {"source_id": 29, "source_name": "fullbody_topless", "target_id": 21, "target_name": "fullbody_bare", "allowed_target_ids": [21], "allowed_target_names": ["fullbody_bare"], "state": "topless", "mapping_type": "state_metadata", "automatic": false, "reason": "Use broad detector target only after review; preserve topless state separately"},
+    {"source_id": 30, "source_name": "fullbody_bottomless", "target_id": 21, "target_name": "fullbody_bare", "allowed_target_ids": [21], "allowed_target_names": ["fullbody_bare"], "state": "bottomless", "mapping_type": "state_metadata", "automatic": false, "reason": "Use broad detector target only after review; preserve bottomless state separately"}
+  ]
+}

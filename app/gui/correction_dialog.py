@@ -19,6 +19,7 @@ from app.core.classification_taxonomy import (
 from app.core.classification_eligibility import (
     arousal_eligible, is_fullbody_region, is_location_group, shared_head_eligible,
 )
+from app.core.yolo_registry import legacy_yolo_correction_targets, legacy_yolo_mapping
 
 
 class CorrectionDialog(QDialog):
@@ -134,7 +135,9 @@ class CorrectionDialog(QDialog):
         self._refresh_clothing_suggestions()
         self.state = QComboBox()
         self.state.addItems(["", "clothed", "topless", "bottomless"])
-        self.state.setCurrentText({"normal": "clothed"}.get(self.latest.get("state_spec"), self.latest.get("state_spec") or ""))
+        legacy_state_candidate = policy.get("state")
+        initial_state = self.latest.get("state_spec") or legacy_state_candidate or ""
+        self.state.setCurrentText({"normal": "clothed"}.get(initial_state, initial_state))
         legacy_state = legacy_fullbody_state_candidate(
             proposal.get("cnn_class_name"), model_id=proposal.get("cnn_model_id"),
             checkpoint_digest=proposal.get("cnn_model_digest"))
@@ -142,6 +145,11 @@ class CorrectionDialog(QDialog):
             "candidate: clothed; reviewer confirmation required" if legacy_state and not legacy_state["ambiguous"] else
             "ambiguous nude evidence; choose topless or bottomless" if legacy_state else
             "no legacy Fullbody state candidate"))
+        if legacy_state_candidate:
+            self.legacy_state_note.setText(
+                self.legacy_state_note.text()
+                + f"\nLegacy YOLO state suggestion: {legacy_state_candidate}; verify before approval."
+            )
         self.legacy_state_note.setWordWrap(True)
         self.legacy_state_note.setObjectName("SuggestionNote")
         self.output_category = QComboBox()
@@ -346,16 +354,21 @@ class CorrectionDialog(QDialog):
         self._yolo_target_classes = {
             int(row["id"]): str(row["name"]) for row in target_registry["classes"]
         }
+        original_class = str(proposal.get("yolo_class_name") or "")
+        policy_targets = legacy_yolo_correction_targets(original_class)
         self.yolo_class = QComboBox()
         self.yolo_class.addItem("Choose target class", None)
         for row in target_registry["classes"]:
+            if policy_targets is not None and (int(row["id"]), str(row["name"])) not in policy_targets:
+                continue
             self.yolo_class.addItem(f"{row['id']}: {row['name']}", row["id"])
+        policy = legacy_yolo_mapping().get(original_class, {})
+        if policy.get("automatic") and policy.get("target_id") is not None:
+            self.yolo_class.setCurrentIndex(self.yolo_class.findData(int(policy["target_id"])))
         current_class = self.latest.get("yolo_annotation_class_id")
-        index = self.yolo_class.findData(current_class)
-        if index >= 0:
-            self.yolo_class.setCurrentIndex(index)
-        else:
-            original_class = str(proposal.get("yolo_class_name") or "")
+        if current_class is not None and self.yolo_class.findData(current_class) >= 0:
+            self.yolo_class.setCurrentIndex(self.yolo_class.findData(current_class))
+        elif not policy.get("automatic"):
             index = next(
                 (i for i in range(self.yolo_class.count())
                  if str(self.yolo_class.itemText(i)).split(": ", 1)[-1].casefold()
@@ -916,6 +929,13 @@ class CorrectionDialog(QDialog):
                    "classification_registry_id": REGISTRY["registry_id"],
                    "taxonomy_version": REGISTRY["version"],
                    "no_objects": self.no_objects.isChecked()}
+        if original_class in legacy_yolo_mapping():
+            payload["legacy_yolo_source_class_id"] = self.proposal.get("yolo_class_id")
+            payload["legacy_yolo_source_class_name"] = original_class
+            payload["legacy_yolo_source_model_id"] = self.proposal.get("yolo_model_id")
+            payload["legacy_yolo_source_checkpoint_sha256"] = self.proposal.get("yolo_model_digest")
+            if legacy_state_candidate:
+                payload["legacy_fullbody_state"] = legacy_state_candidate
         payload["corruption_values"] = list(dict.fromkeys(
             payload["corruption_values"] + [value for value in payload["subtags"]
                                              if value in REGISTRY["corruption_values"]]))

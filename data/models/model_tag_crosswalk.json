@@ -709,10 +709,10 @@
         "class_id": 23,
         "model_label": "fullbody_athletic",
         "policy_status": "active",
-        "application_candidate": "atheletic",
-        "mapping_type": "source_spelling_discrepancy_review_required",
+        "application_candidate": "athletic",
+        "mapping_type": "fullbody_main_candidate",
         "human_confirmation_required": true,
-        "note": "Model says athletic; source-derived application row is review-flagged atheletic. No silent spelling rewrite."
+        "note": "Approved canonical human-facing Final Tag is athletic; YOLO class remains fullbody_athletic."
       },
       {
         "class_id": 24,
@@ -726,11 +726,11 @@
       {
         "class_id": 25,
         "model_label": "fullbody_lingerie",
-        "policy_status": "active",
+        "policy_status": "historical_legacy",
         "application_candidate": "lingerie",
-        "mapping_type": "fullbody_main_candidate",
+        "mapping_type": "historical_only",
         "human_confirmation_required": true,
-        "note": "Human must confirm this candidate and independently choose one allowed Fullbody state."
+        "note": "Historical legacy entry only; not active in the 31-class newassetapp_yolo_detector_v1 registry."
       },
       {
         "class_id": 26,

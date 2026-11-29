@@ -319,7 +319,7 @@ class TrainingManager:
                     "version_id": readiness_version_id,
                     "blockers": readiness["blockers"],
                 })
-        if blocked_versions:
+        if blocked_versions and not dry_run:
             raise ValueError(
                 "Training is blocked until every selected dataset version meets minimum "
                 f"source-group coverage and media integrity: {json.dumps(blocked_versions, sort_keys=True)}"

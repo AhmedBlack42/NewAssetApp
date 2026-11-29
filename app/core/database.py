@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Iterator
 
 
-SCHEMA_VERSION = 25
+SCHEMA_VERSION = 28
 
 
 def _source_integrity_reason(path: str | Path, expected_sha256: str) -> str | None:
@@ -27,6 +27,77 @@ def _source_integrity_reason(path: str | Path, expected_sha256: str) -> str | No
     if digest.hexdigest().casefold() != str(expected_sha256 or "").casefold():
         return "source_hash_mismatch"
     return None
+
+
+def _normal_crop_freshness(connection: sqlite3.Connection, proposal_id: int) -> dict:
+    """Resolve whether the active crop exactly represents the effective proposal BBox."""
+    row = connection.execute(
+        """SELECT p.detection_id,p.corrected_bbox_json,s.content_sha256,
+                  d.x1,d.y1,d.x2,d.y2,
+                  ac.crop_id,ac.source_sha256,ac.bbox_xyxy,
+                  (SELECT cr.corrected_payload_json FROM correction_records cr
+                   WHERE cr.proposal_id=p.id ORDER BY cr.id DESC LIMIT 1) latest_correction_json,
+                  (SELECT cr.id FROM correction_records cr
+                   WHERE cr.proposal_id=p.id ORDER BY cr.id DESC LIMIT 1) latest_correction_id,
+                  (SELECT br.id FROM yolo_bbox_reviews br
+                   WHERE br.detection_id=d.id ORDER BY br.id DESC LIMIT 1) bbox_review_id
+           FROM asset_proposals p
+           JOIN yolo_detections d ON d.id=p.detection_id
+           JOIN source_images s ON s.id=p.source_image_id
+           LEFT JOIN active_detection_crops ac ON ac.detection_id=d.id
+           WHERE p.id=?""",
+        (int(proposal_id),),
+    ).fetchone()
+    if not row:
+        return {"fresh": False, "reason": "Crop proposal no longer exists."}
+    if row["latest_correction_json"]:
+        payload = json.loads(row["latest_correction_json"] or "{}")
+        effective = payload.get("bbox_xyxy")
+    else:
+        effective = json.loads(row["corrected_bbox_json"]) if row["corrected_bbox_json"] else None
+    if not effective:
+        effective = [row["x1"], row["y1"], row["x2"], row["y2"]]
+    effective = [float(value) for value in effective]
+    active = json.loads(row["bbox_xyxy"]) if row["bbox_xyxy"] else None
+    fresh = bool(
+        row["crop_id"]
+        and row["source_sha256"] == row["content_sha256"]
+        and active is not None
+        and len(active) == 4
+        and all(abs(float(a) - float(e)) <= 0.001 for a, e in zip(active, effective))
+    )
+    return {
+        "fresh": fresh,
+        "reason": "Crop is stale because it belongs to an obsolete source or BBox revision.",
+        "bbox_xyxy": effective,
+        "bbox_revision": (
+            int(row["latest_correction_id"])
+            if row["latest_correction_id"] is not None
+            else int(row["bbox_review_id"]) if row["bbox_review_id"] is not None else None
+        ),
+    }
+
+
+def _normal_crop_requires_corruption(row: sqlite3.Row) -> bool:
+    category = str(row["category"] or "")
+    if category == "fullbody":
+        return True
+    if category == "clothing":
+        return bool(
+            row["clothing_broad_family"]
+            or row["clothing_broad_cnn_target"]
+            or row["clothing_fine_cnn_target"]
+        )
+    if category != "body_images":
+        return False
+    if (row["body_images_cnn_target"]
+            or row["body_images_cum_evaluated"]
+            or row["body_images_accessory_evaluated"]):
+        return True
+    subtags = json.loads(row["subtags_json"] or "[]")
+    if not isinstance(subtags, list):
+        raise ValueError("Normal crop subtags must be a list.")
+    return bool(set(subtags) & {"cum", "creampie", "pasties", "nc", "pp", "pw", "pc", "bp"})
 
 
 def _normalize_body_images_decisions(payload: dict, legacy_target: str | None = None) -> dict:
@@ -706,6 +777,47 @@ MIGRATIONS = {
     CREATE INDEX idx_normal_processing_drafts_updated
       ON normal_processing_drafts(updated_at);
     """,
+    26: """
+    ALTER TABLE normal_crop_choices ADD COLUMN portrait_cnn_target TEXT;
+    ALTER TABLE normal_crop_choices ADD COLUMN clothing_broad_cnn_target TEXT;
+    ALTER TABLE normal_crop_choices ADD COLUMN clothing_fine_cnn_target TEXT;
+    ALTER TABLE normal_crop_choices ADD COLUMN human_confirmed INTEGER NOT NULL DEFAULT 0
+      CHECK(human_confirmed IN (0,1));
+    UPDATE normal_crop_choices SET human_confirmed=1
+      WHERE is_invalid=0 AND EXISTS(
+        SELECT 1 FROM training_examples te
+        WHERE te.proposal_id=normal_crop_choices.proposal_id
+          AND te.workflow='normal_processing' AND te.human_confirmed=1
+          AND te.training_eligible=1
+          AND NOT EXISTS(SELECT 1 FROM training_examples later
+                         WHERE later.supersedes_id=te.id)
+          AND NOT EXISTS(SELECT 1 FROM correction_records cr
+                         WHERE cr.proposal_id=normal_crop_choices.proposal_id)
+      );
+    """,
+    27: """
+    CREATE TABLE source_location_confirmations (
+      id INTEGER PRIMARY KEY,
+      source_image_id INTEGER NOT NULL REFERENCES source_images(id) ON DELETE CASCADE,
+      location_value TEXT NOT NULL,
+      provenance_json TEXT NOT NULL DEFAULT '{}',
+      supersedes_id INTEGER REFERENCES source_location_confirmations(id) ON DELETE SET NULL,
+      confirmed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX idx_source_location_confirmations_latest
+      ON source_location_confirmations(source_image_id,id DESC);
+    ALTER TABLE normal_crop_choices ADD COLUMN location_provenance TEXT NOT NULL DEFAULT 'human';
+    ALTER TABLE normal_crop_choices ADD COLUMN location_override INTEGER NOT NULL DEFAULT 0
+      CHECK(location_override IN (0,1));
+    ALTER TABLE normal_crop_choices ADD COLUMN location_source_confirmed_value TEXT;
+    ALTER TABLE normal_crop_choices ADD COLUMN location_selection_state TEXT NOT NULL DEFAULT 'inherited'
+      CHECK(location_selection_state IN ('inherited','override','cleared'));
+    """,
+    28: """
+    -- Forward repair: schema initialization verifies and adds the location
+    -- selection state outside executescript so ledger 27/real-column mismatch
+    -- is repaired idempotently without duplicate-column errors.
+    """,
 }
 
 
@@ -778,6 +890,38 @@ class Database:
                 if script is None:
                     raise RuntimeError(f"Missing migration {version}.")
                 try:
+                    if version == 28:
+                        normal_choices = connection.execute(
+                            "SELECT 1 FROM sqlite_master WHERE type='table' "
+                            "AND name='normal_crop_choices'"
+                        ).fetchone()
+                        if normal_choices:
+                            columns = {
+                                str(row["name"])
+                                for row in connection.execute("PRAGMA table_info(normal_crop_choices)")
+                            }
+                            if "location_selection_state" not in columns:
+                                connection.execute(
+                                    "ALTER TABLE normal_crop_choices "
+                                    "ADD COLUMN location_selection_state TEXT "
+                                    "NOT NULL DEFAULT 'inherited'"
+                                )
+                            connection.execute(
+                                "UPDATE normal_crop_choices SET location_selection_state='override'"
+                                " WHERE location_selection_state='inherited'"
+                                " AND location_override=1 AND location_value IS NOT NULL"
+                            )
+                            connection.execute(
+                                "UPDATE normal_crop_choices SET location_selection_state='cleared'"
+                                " WHERE location_selection_state='inherited'"
+                                " AND location_override=1 AND location_value IS NULL"
+                            )
+                        connection.execute(
+                            "INSERT INTO schema_migrations(version, applied_at) "
+                            "VALUES (?, CURRENT_TIMESTAMP)",
+                            (version,),
+                        )
+                        continue
                     connection.executescript(
                         "BEGIN IMMEDIATE;\n" + script +
                         f"\nINSERT INTO schema_migrations(version, applied_at) "
@@ -1044,6 +1188,12 @@ class Database:
             if not (0 <= x1 < x2 <= detection["width"] and 0 <= y1 < y2 <= detection["height"]):
                 raise ValueError("Edited box must stay within source image coordinates.")
             proposal = connection.execute("SELECT * FROM asset_proposals WHERE detection_id=?", (detection_id,)).fetchone()
+            previous_bbox = (
+                json.loads(proposal["corrected_bbox_json"])
+                if proposal and proposal["corrected_bbox_json"]
+                else [detection[key] for key in ("x1", "y1", "x2", "y2")]
+            )
+            geometry_changed = [float(value) for value in previous_bbox] != [x1, y1, x2, y2]
             original = {"yolo": {key: detection[key] for key in
                                   ("class_id", "class_name", "confidence", "x1", "y1", "x2", "y2",
                                    "model_id", "model_digest")},
@@ -1064,6 +1214,11 @@ class Database:
             if proposal:
                 connection.execute("UPDATE asset_proposals SET corrected_bbox_json=?, review_status='review_required', updated_at=CURRENT_TIMESTAMP WHERE id=?",
                                    (json.dumps([x1, y1, x2, y2]), proposal["id"]))
+                if geometry_changed:
+                    connection.execute(
+                        """UPDATE normal_crop_choices SET human_confirmed=0,updated_at=CURRENT_TIMESTAMP
+                           WHERE proposal_id=? AND is_invalid=0""", (int(proposal["id"]),)
+                    )
             latest_bbox_review = connection.execute(
                 """SELECT * FROM yolo_bbox_reviews WHERE detection_id=? ORDER BY id DESC LIMIT 1""",
                 (detection_id,),
@@ -1277,9 +1432,10 @@ class Database:
                 if (correction_payload.get("yolo_annotation_registry_id") == registry_id
                         and correction_payload.get("yolo_annotation_class_id") is not None):
                     effective_class_id = int(correction_payload["yolo_annotation_class_id"])
-            previous_class_id = (effective_class_id if effective_class_id is not None else
-                                 next((item_id for item_id, name in classes.items()
-                                       if name == proposal["class_name"]), None))
+            previous_class_id = (
+                effective_class_id if effective_class_id is not None else
+                int(proposal["class_id"]) if proposal["class_id"] is not None else None
+            )
             if target_class_id is None:
                 class_id = previous_class_id
             else:
@@ -1289,6 +1445,19 @@ class Database:
                     raise ValueError("Choose a valid target YOLO class.") from error
             if class_id not in classes:
                 raise ValueError("Choose a class from the approved target YOLO registry.")
+            from app.core.yolo_registry import legacy_yolo_mapping
+            legacy_policy = legacy_yolo_mapping().get(str(proposal["class_name"] or ""))
+            if legacy_policy:
+                if int(proposal["class_id"]) != int(legacy_policy["source_id"]):
+                    raise ValueError(
+                        "Legacy class name and source ID do not match the approved mapping."
+                    )
+                allowed_targets = legacy_policy.get("allowed_target_ids")
+                if allowed_targets is not None and class_id not in {
+                        int(value) for value in allowed_targets}:
+                    raise ValueError(
+                        "Legacy class correction must use an allowed v1 target from its mapping policy."
+                    )
             class_changed = class_id != previous_class_id
             bbox_changed = current_bbox != effective_bbox
             if not class_changed and not bbox_changed:
@@ -1318,6 +1487,15 @@ class Database:
                 "category": proposal["category"],
                 "validity_state": "valid",
             }
+            if legacy_policy:
+                corrected.update({
+                    "legacy_yolo_source_class_id": int(proposal["class_id"]),
+                    "legacy_yolo_source_class_name": str(proposal["class_name"]),
+                    "legacy_yolo_source_model_id": str(proposal["model_id"] or ""),
+                    "legacy_yolo_source_checkpoint_sha256": str(proposal["model_digest"] or ""),
+                })
+                if legacy_policy.get("mapping_type") == "state_metadata":
+                    corrected["legacy_fullbody_state"] = legacy_policy["state"]
             cursor = connection.execute(
                 """INSERT INTO correction_records
                    (proposal_id,source_image_id,source_path,source_sha256,detection_id,
@@ -1870,10 +2048,17 @@ class Database:
                    WHERE detection_id=? ORDER BY id DESC LIMIT 1""",
                 (int(detection_id),),
             ).fetchone()
+            bbox_review = connection.execute(
+                """SELECT id FROM yolo_bbox_reviews
+                   WHERE detection_id=? ORDER BY id DESC LIMIT 1""",
+                (int(detection_id),),
+            ).fetchone()
             bbox = ([float(value) for value in json.loads(row["corrected_bbox_json"])]
                     if row["corrected_bbox_json"] else
                     [float(row[key]) for key in ("x1","y1","x2","y2")])
-            revision = int(correction["id"]) if correction else None
+            revision = int(correction["id"]) if correction else (
+                int(bbox_review["id"]) if bbox_review else None
+            )
             if correction:
                 payload = json.loads(correction["corrected_payload_json"] or "{}")
                 if payload.get("bbox_xyxy"):
@@ -1955,6 +2140,21 @@ class Database:
                            n.main_tag AS normal_main_tag, n.subtags_json AS normal_subtags_json,
                            n.fullbody_state AS normal_fullbody_state,
                            n.location_value AS normal_location_value,
+                           (CASE WHEN COALESCE(n.location_selection_state,'inherited')='override'
+                                        OR (COALESCE(n.location_selection_state,'inherited')='cleared')
+                                      THEN n.location_value
+                                 ELSE (SELECT sl.location_value FROM source_location_confirmations sl
+                                       WHERE sl.source_image_id=p.source_image_id
+                                       ORDER BY sl.id DESC LIMIT 1) END) AS effective_location_value,
+                           (CASE WHEN COALESCE(n.location_selection_state,'inherited')='override'
+                                      THEN 'crop_override'
+                                 WHEN COALESCE(n.location_selection_state,'inherited')='cleared'
+                                      THEN 'crop_cleared'
+                                 ELSE 'professional_review_source' END) AS location_provenance,
+                           COALESCE(n.location_selection_state,'inherited') AS location_selection_state,
+                           (SELECT sl.location_value FROM source_location_confirmations sl
+                            WHERE sl.source_image_id=p.source_image_id
+                            ORDER BY sl.id DESC LIMIT 1) AS source_confirmed_location,
                            n.clothing_broad_family AS normal_clothing_broad_family,
                            n.clothing_cover_area AS normal_clothing_cover_area,
                            n.body_images_cnn_target AS normal_body_images_cnn_target,
@@ -1964,8 +2164,12 @@ class Database:
                            n.body_images_accessory_evaluated AS normal_body_images_accessory_evaluated,
                            n.body_images_completed AS normal_body_images_completed,
                            n.fullbody_cnn_target AS normal_fullbody_cnn_target,
+                           n.portrait_cnn_target AS normal_portrait_cnn_target,
                            n.arousal_cnn_target AS normal_arousal_cnn_target,
                            n.corruption_cnn_target AS normal_corruption_cnn_target,
+                           n.clothing_broad_cnn_target AS normal_clothing_broad_cnn_target,
+                           n.clothing_fine_cnn_target AS normal_clothing_fine_cnn_target,
+                           COALESCE(n.human_confirmed,0) AS normal_human_confirmed,
                            n.taxonomy_version AS normal_taxonomy_version,
                            (SELECT br.id FROM yolo_bbox_reviews br
                              WHERE br.detection_id=d.id ORDER BY br.id DESC LIMIT 1) AS bbox_review_id,
@@ -1983,12 +2187,18 @@ class Database:
                              WHERE ac.detection_id=d.id) AS active_crop_bbox_revision,
                            (SELECT cr.corrected_payload_json FROM correction_records cr
                             WHERE cr.proposal_id=p.id ORDER BY cr.id DESC LIMIT 1) AS latest_correction_json,
+                           (SELECT cr.id FROM correction_records cr
+                            WHERE cr.proposal_id=p.id ORDER BY cr.id DESC LIMIT 1) AS latest_correction_id,
                            COALESCE(n.is_invalid,0) AS normal_is_invalid,
+                           (COALESCE(n.human_confirmed,0)=1 AND COALESCE(n.is_invalid,0)=0)
+                             AS normal_confirmed,
                            EXISTS(SELECT 1 FROM training_examples te WHERE te.proposal_id=p.id
                                   AND te.training_eligible=1 AND te.human_confirmed=1
-                                  AND NOT EXISTS(SELECT 1 FROM correction_records reviewed WHERE reviewed.proposal_id=p.id)
+                                  AND NOT EXISTS(SELECT 1 FROM correction_records reviewed
+                                                 WHERE reviewed.proposal_id=p.id)
                                   AND NOT EXISTS(SELECT 1 FROM training_examples later
-                                                 WHERE later.supersedes_id=te.id)) AS normal_confirmed,
+                                                 WHERE later.supersedes_id=te.id))
+                             AS normal_training_eligible,
                            CASE WHEN EXISTS(SELECT 1 FROM correction_records cr
                              WHERE cr.proposal_id=p.id AND cr.created_at>=COALESCE(
                                (SELECT a.created_at FROM normal_crop_export_attempts a
@@ -2011,6 +2221,7 @@ class Database:
         for result in rows:
             row = dict(result)
             latest_json = row.pop("latest_correction_json")
+            latest_correction_id = row.pop("latest_correction_id")
             if latest_json:
                 latest = json.loads(latest_json)
                 row["yolo_class_name"] = (latest.get("yolo_annotation_class_name")
@@ -2024,7 +2235,11 @@ class Database:
             except (TypeError, ValueError):
                 box = [row["x1"], row["y1"], row["x2"], row["y2"]]
             row["bbox_xyxy"] = [float(value) for value in box]
-            row["bbox_revision"] = row.get("bbox_review_id")
+            row["bbox_revision"] = (
+                int(latest_correction_id)
+                if latest_correction_id is not None
+                else row.get("bbox_review_id")
+            )
             row["bbox_review_status"] = row.get("bbox_review_status")
             active_box = None
             if row.get("active_crop_bbox_json"):
@@ -2040,6 +2255,11 @@ class Database:
                 and all(abs(float(active) - float(effective)) <= 0.001
                         for active, effective in zip(active_box, row["bbox_xyxy"]))
             )
+            row["stale_due_to_revision"] = not bool(row["crop_fresh"])
+            if not row.get("active_crop_id") and not row.get("cnn_suggestion_stale"):
+                row["stale_due_to_revision"] = False
+            if row["stale_due_to_revision"]:
+                row["cnn_suggestion_stale"] = True
             row["crop_identity"] = (
                 f"{row.get('content_sha256')}:{','.join(str(round(float(value), 3)) for value in row['bbox_xyxy'])}"
                 if row.get("bbox_xyxy") else None
@@ -2070,7 +2290,8 @@ class Database:
                 """INSERT INTO normal_crop_choices(proposal_id,source_image_id,category,is_invalid)
                    VALUES(?,?,?,0)
                    ON CONFLICT(proposal_id) DO UPDATE SET
-                     is_invalid=0,category=excluded.category,updated_at=CURRENT_TIMESTAMP""",
+                     is_invalid=0,human_confirmed=0,category=excluded.category,
+                     updated_at=CURRENT_TIMESTAMP""",
                 (int(proposal_id), int(proposal["source_image_id"]), restored_category),
             )
             connection.execute(
@@ -2200,10 +2421,59 @@ class Database:
             )
             return int(cursor.lastrowid)
 
+    def confirm_source_location(self, source_image_id: int, location_value: str,
+                                *, provenance: dict | None = None) -> int:
+        """Confirm one authoritative location for every proposal on a source image."""
+        from app.core.classification_taxonomy import LOCATION_VALUES, LEGACY_LOCATION_VALUES
+        if location_value not in set(LOCATION_VALUES) | LEGACY_LOCATION_VALUES:
+            raise ValueError("Choose a canonical source location.")
+        with self.connect() as connection:
+            source = connection.execute(
+                "SELECT id FROM source_images WHERE id=?", (int(source_image_id),)
+            ).fetchone()
+            if not source:
+                raise ValueError("Source image no longer exists.")
+            previous = connection.execute(
+                "SELECT id,location_value FROM source_location_confirmations "
+                "WHERE source_image_id=? ORDER BY id DESC LIMIT 1",
+                (int(source_image_id),),
+            ).fetchone()
+            cursor = connection.execute(
+                "INSERT INTO source_location_confirmations "
+                "(source_image_id,location_value,provenance_json,supersedes_id) VALUES (?,?,?,?)",
+                (int(source_image_id), location_value,
+                 json.dumps(provenance or {"confirmed_by": "professional_review"}, sort_keys=True),
+                 int(previous["id"]) if previous else None),
+            )
+            confirmation_id = int(cursor.lastrowid)
+            connection.execute(
+                "UPDATE normal_crop_choices SET location_value=?,"
+                "location_source_confirmed_value=?,location_provenance='professional_review_source',"
+                "updated_at=CURRENT_TIMESTAMP "
+                "WHERE source_image_id=? AND location_selection_state='inherited'",
+                (location_value, location_value, int(source_image_id)),
+            )
+            return confirmation_id
+
+    save_confirmed_source_location = confirm_source_location
+
+    def confirmed_source_location(self, source_image_id: int) -> str | None:
+        with self.connect() as connection:
+            row = connection.execute(
+                "SELECT location_value FROM source_location_confirmations "
+                "WHERE source_image_id=? ORDER BY id DESC LIMIT 1",
+                (int(source_image_id),),
+            ).fetchone()
+            return str(row["location_value"]) if row else None
+
+    source_confirmed_location = confirmed_source_location
+
     def save_normal_crop_choice(self, proposal_id: int, category: str,
                                 body_image_main_tag: str | None = None, *,
                                 main_tag: str | None = None, fullbody_state: str | None = None,
                                 subtags: list[str] | None = None, location: str | None = None,
+                                location_override: bool | None = None,
+                                location_selection_state: str | None = None,
                                 clothing_broad_family: str | None = None,
                                 clothing_cover_area: str | None = None,
                                 body_images_cnn_target: str | None = None,
@@ -2213,8 +2483,11 @@ class Database:
                                 body_images_accessory_evaluated: bool | None = None,
                                 body_images_completed: bool | None = None,
                                 fullbody_cnn_target: str | None = None,
+                                portrait_cnn_target: str | None = None,
                                 arousal_cnn_target: str | None = None,
-                                corruption_cnn_target: str | None = None) -> None:
+                                corruption_cnn_target: str | None = None,
+                                clothing_broad_cnn_target: str | None = None,
+                                clothing_fine_cnn_target: str | None = None) -> None:
         """Save ordinary-user crop routing separately from professional review."""
         if category == "invalid":
             with self.connect() as connection:
@@ -2229,7 +2502,7 @@ class Database:
                 connection.execute(
                     """INSERT INTO normal_crop_choices(proposal_id,source_image_id,category,is_invalid)
                        VALUES(?,?,'body_images',1) ON CONFLICT(proposal_id) DO UPDATE SET
-                       is_invalid=1,updated_at=CURRENT_TIMESTAMP""",
+                       is_invalid=1,human_confirmed=0,updated_at=CURRENT_TIMESTAMP""",
                     (int(proposal_id), int(proposal["source_image_id"])),
                 )
                 previous_labels = []
@@ -2268,10 +2541,10 @@ class Database:
         from app.core.classification_taxonomy import REGISTRY_VERSION, LOCATION_VALUES, validate_record
         resolved_main = main_tag or body_image_main_tag
         clean_subtags = list(dict.fromkeys(str(value) for value in (subtags or [])))
-        if category == "fullbody" and not fullbody_state:
-            raise ValueError("Choose a Fullbody state before exporting this crop.")
         if location and location not in LOCATION_VALUES:
-            raise ValueError("Choose a canonical location from the current taxonomy.")
+            from app.core.classification_taxonomy import LEGACY_LOCATION_VALUES
+            if location not in LEGACY_LOCATION_VALUES:
+                raise ValueError("Choose a canonical location from the current taxonomy.")
         validate_record(category, {"main_tag": resolved_main,
                                    "main_tags": [resolved_main] if resolved_main else [],
                                    "subtags": clean_subtags, "location": location,
@@ -2284,10 +2557,20 @@ class Database:
             raise ValueError("Choose a Body Images evidence class from the shared CNN registry.")
         if fullbody_cnn_target not in {None, "", "clothed", "topless", "bottomless", "bra", "panty"}:
             raise ValueError("Choose a Fullbody target from the shared CNN registry.")
+        if portrait_cnn_target not in {None, "", "portrait", "tportrait"}:
+            raise ValueError("Choose a Portrait target from the shared CNN registry.")
         if arousal_cnn_target not in {None, "", "aroused", "edging"}:
             raise ValueError("Choose an Arousal target from the shared CNN registry.")
         if corruption_cnn_target not in {None, "", "slut", "conservative", "whore", "u_whore"}:
             raise ValueError("Choose a Corruption target from the shared CNN registry.")
+        from app.core.clothing_taxonomy import clothing_classes, suggested_clothing_tags
+        clothing_families = {item["class_name"] for item in clothing_classes()}
+        clothing_details = set().union(*(set(suggested_clothing_tags(family))
+                                         for family in clothing_families))
+        if clothing_broad_cnn_target not in {None, "", *clothing_families}:
+            raise ValueError("Choose a Clothing Broad target from its approved registry.")
+        if clothing_fine_cnn_target not in {None, "", *clothing_details}:
+            raise ValueError("Choose a Clothing Detailed target from its approved registry.")
         with self.connect() as connection:
             proposal = connection.execute(
                 """SELECT p.id,p.source_image_id,p.detection_id,
@@ -2300,6 +2583,34 @@ class Database:
             ).fetchone()
             if not proposal:
                 raise ValueError("Crop proposal no longer exists.")
+            if location_selection_state not in {None, "inherited", "override", "cleared"}:
+                raise ValueError("Unknown location selection state.")
+            if location_selection_state is None:
+                if location_override is True:
+                    location_selection_state = "cleared" if location is None else "override"
+                elif location is None:
+                    location_selection_state = "inherited"
+                else:
+                    source_location_row = connection.execute(
+                        "SELECT location_value FROM source_location_confirmations "
+                        "WHERE source_image_id=? ORDER BY id DESC LIMIT 1",
+                        (int(proposal["source_image_id"]),),
+                    ).fetchone()
+                    inherited_location = (
+                        str(source_location_row["location_value"]) if source_location_row else None
+                    )
+                    location_selection_state = (
+                        "inherited" if inherited_location == location else "override"
+                    )
+            location_override = location_selection_state in {"override", "cleared"}
+            source_location_row = connection.execute(
+                "SELECT location_value FROM source_location_confirmations "
+                "WHERE source_image_id=? ORDER BY id DESC LIMIT 1",
+                (int(proposal["source_image_id"]),),
+            ).fetchone()
+            source_location = str(source_location_row["location_value"]) if source_location_row else None
+            if not location_override:
+                location = source_location
             has_explicit_decision = any(value is not None for value in (
                 body_images_cum_target, body_images_cum_evaluated,
                 body_images_accessory_target, body_images_accessory_evaluated,
@@ -2359,23 +2670,16 @@ class Database:
                     {}, body_images_cnn_target)
             if not str(resolved_main or "").strip():
                 raise ValueError("Choose a main tag before assigning this category.")
-            if category == "fullbody" and proposal["detection_id"] is not None:
-                detection = connection.execute(
-                    "SELECT class_id,class_name FROM yolo_detections WHERE id=?",
-                    (int(proposal["detection_id"]),),
-                ).fetchone()
-                effective = self.effective_detection_state(int(proposal_id))
-                if detection and effective["class_name"].casefold() == "person":
-                    raise ValueError(
-                        "A YOLO person region is an Others/corruption-training ROI and cannot be classified as Fullbody."
-                    )
             connection.execute(
                 """INSERT INTO normal_crop_choices(proposal_id,source_image_id,category,body_image_main_tag,
                    main_tag,fullbody_state,subtags_json,location_value,taxonomy_version,clothing_broad_family,
                    clothing_cover_area,body_images_cnn_target,fullbody_cnn_target,arousal_cnn_target,
                    corruption_cnn_target,body_images_cum_target,body_images_cum_evaluated,
-                   body_images_accessory_target,body_images_accessory_evaluated,body_images_completed,is_invalid)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0) ON CONFLICT(proposal_id) DO UPDATE SET
+                   body_images_accessory_target,body_images_accessory_evaluated,body_images_completed,
+                   portrait_cnn_target,clothing_broad_cnn_target,clothing_fine_cnn_target,
+                   location_override,location_source_confirmed_value,location_selection_state,
+                   location_provenance,human_confirmed,is_invalid)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0) ON CONFLICT(proposal_id) DO UPDATE SET
                    category=excluded.category, body_image_main_tag=excluded.body_image_main_tag,
                    main_tag=excluded.main_tag, fullbody_state=excluded.fullbody_state,
                    subtags_json=excluded.subtags_json,location_value=excluded.location_value,
@@ -2389,8 +2693,16 @@ class Database:
                    body_images_accessory_evaluated=excluded.body_images_accessory_evaluated,
                    body_images_completed=excluded.body_images_completed,
                    fullbody_cnn_target=excluded.fullbody_cnn_target,
+                   portrait_cnn_target=excluded.portrait_cnn_target,
+                   clothing_broad_cnn_target=excluded.clothing_broad_cnn_target,
+                   clothing_fine_cnn_target=excluded.clothing_fine_cnn_target,
                    arousal_cnn_target=excluded.arousal_cnn_target,
                    corruption_cnn_target=excluded.corruption_cnn_target,
+                   location_override=excluded.location_override,
+                   location_source_confirmed_value=excluded.location_source_confirmed_value,
+                   location_selection_state=excluded.location_selection_state,
+                   location_provenance=excluded.location_provenance,
+                   human_confirmed=0,
                    is_invalid=0,
                    updated_at=CURRENT_TIMESTAMP""",
                 (int(proposal_id), int(proposal["source_image_id"]), category,
@@ -2398,15 +2710,116 @@ class Database:
                  json.dumps(clean_subtags), location, REGISTRY_VERSION,
                  clothing_broad_family if category == "clothing" else None,
                  clothing_cover_area if category == "clothing" else None,
-                 body_images_cnn_target if category == "body_images" else None,
-                 fullbody_cnn_target if category == "fullbody" else None,
+                 body_images_cnn_target,
+                 fullbody_cnn_target,
                  arousal_cnn_target, corruption_cnn_target,
                  (int(body_decisions["cum_target"]) if body_decisions["cum_target"] is not None else None),
                  int(body_decisions["cum_evaluated"]),
                  (int(body_decisions["accessory_target"]) if body_decisions["accessory_target"] is not None else None),
                  int(body_decisions["accessory_evaluated"]),
-                 int(body_decisions["completed"]) if category == "body_images" else 0),
+                 int(body_decisions["completed"]),
+                 portrait_cnn_target, clothing_broad_cnn_target, clothing_fine_cnn_target,
+                 int(bool(location_override)),
+                 (None if location_override else source_location),
+                 location_selection_state,
+                 ("crop_cleared" if location_selection_state == "cleared"
+                  else "crop_override" if location_selection_state == "override"
+                  else "professional_review_source")),
             )
+    def normal_confirmation_readiness(self, proposal_id: int) -> dict:
+        """Return authoritative confirmation blockers without changing persisted state."""
+        with self.connect() as connection:
+            row = connection.execute(
+                """SELECT n.*,d.class_name yolo_class_name,p.corrected_bbox_json,
+                          d.x1,d.y1,d.x2,d.y2
+                   FROM normal_crop_choices n
+                   JOIN asset_proposals p ON p.id=n.proposal_id
+                   JOIN yolo_detections d ON d.id=p.detection_id
+                   WHERE n.proposal_id=?""",
+                (int(proposal_id),),
+            ).fetchone()
+            if not row:
+                return {"ready": False, "missing": ["Save the human classification first."]}
+            if row["is_invalid"]:
+                return {"ready": False, "missing": ["Crop is invalid."]}
+            crop_status = _normal_crop_freshness(connection, int(proposal_id))
+            if not crop_status["fresh"]:
+                return {"ready": False, "missing": ["Stale crop: regenerate it from the latest effective BBox."]}
+            blockers = []
+            if row["category"] not in {"fullbody", "body_images", "clothing"} or not row["main_tag"]:
+                blockers.append("Choose an output category and Main Tag.")
+            if row["category"] == "clothing":
+                if not row["clothing_broad_family"]:
+                    blockers.append("Choose a Clothing broad family.")
+                if not row["clothing_cover_area"]:
+                    blockers.append("Choose a Clothing cover area.")
+            if (_normal_crop_requires_corruption(row)
+                    and not row["corruption_cnn_target"]):
+                blockers.append("Missing required Corruption State")
+            return {"ready": not blockers, "missing": blockers}
+
+    def confirm_normal_crop_human_tags(self, proposal_id: int) -> None:
+        """Confirm the user-facing tags independently from any CNN task decision."""
+        with self.connect() as connection:
+            row = connection.execute(
+                """SELECT p.id,p.source_image_id,s.path source_path,s.content_sha256,s.width,s.height,
+                          COALESCE(p.corrected_bbox_json,json_array(d.x1,d.y1,d.x2,d.y2)) bbox_json,
+                          n.category,n.main_tag,n.is_invalid
+                   FROM asset_proposals p JOIN source_images s ON s.id=p.source_image_id
+                   JOIN yolo_detections d ON d.id=p.detection_id
+                   JOIN normal_crop_choices n ON n.proposal_id=p.id
+                   WHERE p.id=?""", (int(proposal_id),)
+            ).fetchone()
+            if not row:
+                raise ValueError("Save this crop's human tags before confirming them.")
+            if row["is_invalid"]:
+                raise ValueError("Restore this crop before confirming human tags.")
+            crop_status = _normal_crop_freshness(connection, int(proposal_id))
+            if not crop_status["fresh"]:
+                raise ValueError(
+                    "Cannot confirm stale crop evidence. Regenerate the crop from the latest effective BBox, "
+                    "then confirm the classification."
+                )
+            if row["category"] not in {"fullbody", "body_images", "clothing"} or not row["main_tag"]:
+                raise ValueError("Choose an output category and Main Tag before confirming human tags.")
+            from app.core.classification_taxonomy import validate_record
+            validate_record(
+                row["category"],
+                {
+                    "main_tag": row["main_tag"],
+                    "main_tags": [row["main_tag"]],
+                    "subtags": json.loads(connection.execute(
+                        "SELECT subtags_json FROM normal_crop_choices WHERE proposal_id=?",
+                        (int(proposal_id),),
+                    ).fetchone()["subtags_json"] or "[]"),
+                    "location": connection.execute(
+                        "SELECT location_value FROM normal_crop_choices WHERE proposal_id=?",
+                        (int(proposal_id),),
+                    ).fetchone()["location_value"],
+                    "state_spec": row["category"] == "fullbody" and (
+                        connection.execute(
+                            "SELECT fullbody_state FROM normal_crop_choices WHERE proposal_id=?",
+                            (int(proposal_id),),
+                        ).fetchone()["fullbody_state"]
+                    ),
+                },
+            )
+            integrity_reason = _source_integrity_reason(row["source_path"], row["content_sha256"])
+            if integrity_reason:
+                raise ValueError(f"Cannot confirm human tags: {integrity_reason}.")
+            bbox = json.loads(row["bbox_json"] or "null")
+            if not bbox or len(bbox) != 4:
+                raise ValueError("Crop has no valid source-pixel coordinates.")
+            x1, y1, x2, y2 = (float(value) for value in bbox)
+            if not (math.isfinite(x1) and math.isfinite(y1) and math.isfinite(x2)
+                    and math.isfinite(y2) and 0 <= x1 < x2 <= row["width"]
+                    and 0 <= y1 < y2 <= row["height"]):
+                raise ValueError("Crop coordinates are outside the current source image.")
+            connection.execute(
+                """UPDATE normal_crop_choices SET human_confirmed=1,updated_at=CURRENT_TIMESTAMP
+                   WHERE proposal_id=? AND is_invalid=0""", (int(proposal_id),)
+            )
+
     def confirm_normal_crop_classification(self, proposal_id: int) -> list[int]:
         """Save confirmed Normal Processing targets under their distinct CNN heads."""
         from app.core.classification_taxonomy import REGISTRY_ID, REGISTRY_VERSION
@@ -2423,8 +2836,10 @@ class Database:
                           c.confidence cnn_confidence,n.category,n.main_tag,n.fullbody_state,
                           n.subtags_json,n.location_value,n.taxonomy_version,n.clothing_broad_family,
                           n.body_images_cnn_target,n.fullbody_cnn_target,n.arousal_cnn_target,
+                          n.portrait_cnn_target,n.clothing_broad_cnn_target,n.clothing_fine_cnn_target,
                           n.corruption_cnn_target,n.body_images_cum_target,n.body_images_cum_evaluated,
                           n.body_images_accessory_target,n.body_images_accessory_evaluated,n.body_images_completed,
+                          n.human_confirmed,
                           (SELECT cr.corrected_payload_json FROM correction_records cr
                            WHERE cr.proposal_id=p.id ORDER BY cr.id DESC LIMIT 1) latest_correction_json
                    FROM asset_proposals p JOIN source_images s ON s.id=p.source_image_id
@@ -2436,6 +2851,50 @@ class Database:
             if not row:
                 raise ValueError("Save this crop's classification before confirming it.")
             row = dict(row)
+            crop_status = _normal_crop_freshness(connection, int(proposal_id))
+            if not crop_status["fresh"]:
+                raise ValueError(
+                    "Cannot confirm stale crop evidence. Regenerate the crop from the latest effective BBox."
+                )
+            choice_state = connection.execute(
+                "SELECT is_invalid FROM normal_crop_choices WHERE proposal_id=?",
+                (int(proposal_id),),
+            ).fetchone()
+            if choice_state and choice_state["is_invalid"]:
+                raise ValueError("This crop is marked invalid. Assign it to a different class before confirming training data.")
+            region = str(row["yolo_class_name"] or "")
+            derived = {
+                "fullbody": None,
+                "portrait": None,
+                "arousal": row["arousal_cnn_target"],
+                "corruption": row["corruption_cnn_target"],
+                "body_cum": None,
+                "body_accessory": None,
+                "clothing_broad": row["clothing_broad_cnn_target"],
+                "clothing_fine": row["clothing_fine_cnn_target"],
+            }
+            if row["category"] == "fullbody":
+                selected_subtags = set(json.loads(row["subtags_json"] or "[]"))
+                if "topless" in selected_subtags:
+                    derived["fullbody"] = "topless"
+                elif "bottomless" in selected_subtags:
+                    derived["fullbody"] = "bottomless"
+                elif "bra" in selected_subtags:
+                    derived["fullbody"] = "bra"
+                elif "panty" in selected_subtags:
+                    derived["fullbody"] = "panty"
+                else:
+                    derived["fullbody"] = "clothed"
+            elif row["category"] == "body_images":
+                selected_subtags = set(json.loads(row["subtags_json"] or "[]"))
+                if bool(selected_subtags & {"cum", "creampie"}):
+                    derived["body_cum"] = True
+                if bool(selected_subtags & {"pasties", "nc", "pp", "pw", "pc", "bp"}):
+                    derived["body_accessory"] = True
+                if row["main_tag"] in {"portrait", "tportrait"}:
+                    derived["portrait"] = str(row["main_tag"])
+            if not row["human_confirmed"]:
+                raise ValueError("Confirm the human tags before confirming CNN training targets.")
             integrity_reason = _source_integrity_reason(
                 row["source_path"], row["content_sha256"])
             if integrity_reason:
@@ -2446,36 +2905,45 @@ class Database:
                                           or latest.get("class_name") or row["yolo_class_name"])
                 if latest.get("yolo_annotation_class_id") is not None:
                     row["yolo_class_id"] = latest["yolo_annotation_class_id"]
-            from app.core.yolo_registry import is_approved_yolo_identity
-            if not is_approved_yolo_identity(
-                    int(row["yolo_class_id"]), str(row["yolo_class_name"] or "")):
-                raise ValueError(
-                    "This historical YOLO class is not an exact match for the approved registry; "
-                    "correct it before confirming training data."
-                )
-            category, label = row["category"], row["main_tag"]
-            choice_state = connection.execute("SELECT is_invalid FROM normal_crop_choices WHERE proposal_id=?",
-                                              (int(proposal_id),)).fetchone()
-            if choice_state and choice_state["is_invalid"]:
-                raise ValueError("This crop is marked invalid. Assign it to a different class before confirming training data.")
-            if category == "fullbody":
-                if row["fullbody_state"] not in {"clothed", "topless", "bottomless"}:
-                    raise ValueError("Choose a Fullbody state before confirming this crop.")
-            elif category == "body_images":
-                if not label:
-                    raise ValueError("Choose the human-confirmed YOLO region identity before confirming this crop.")
-            elif category == "clothing":
-                if not label:
-                    raise ValueError("Choose a detailed Clothing tag before confirming this crop.")
-                valid_families = {item["class_name"] for item in clothing_classes()}
-                if row["clothing_broad_family"] not in valid_families:
-                    raise ValueError("Choose a broad Clothing group before confirming this crop.")
-            else:
-                raise ValueError("Unsupported crop category for CNN training.")
             bbox = json.loads(row["bbox_json"] or "null")
             if not bbox or len(bbox) != 4:
                 raise ValueError("Crop has no valid source-pixel coordinates.")
             subtags = json.loads(row["subtags_json"] or "[]")
+            latest_export = connection.execute(
+                """SELECT source_sha256,output_path,category,processing_json
+                   FROM normal_crop_exports WHERE proposal_id=? ORDER BY id DESC LIMIT 1""",
+                (int(proposal_id),),
+            ).fetchone()
+            if not latest_export:
+                raise ValueError("Successfully export the confirmed crop before creating CNN training targets.")
+            if (latest_export["source_sha256"] != row["content_sha256"]
+                    or not Path(latest_export["output_path"]).is_file()):
+                raise ValueError("The latest crop export is missing or stale; export the confirmed crop again.")
+            exported_processing = json.loads(latest_export["processing_json"] or "{}")
+            exported_classification = exported_processing.get("classification") or {}
+            try:
+                exported_bbox = [float(value) for value in exported_processing.get("bbox_xyxy", [])]
+            except (TypeError, ValueError):
+                exported_bbox = []
+            same_bbox = (
+                len(exported_bbox) == 4
+                and all(abs(left - right) < 0.001
+                        for left, right in zip(exported_bbox, map(float, bbox)))
+            )
+            if (
+                latest_export["category"] != row["category"]
+                or exported_processing.get("category") != row["category"]
+                or not same_bbox
+                or exported_classification.get("main_tag") != row["main_tag"]
+                or exported_classification.get("fullbody_state") != row["fullbody_state"]
+                or set(exported_classification.get("subtags") or []) != set(subtags)
+                or exported_classification.get("location") != row["location_value"]
+                or not exported_classification.get("human_confirmed")
+            ):
+                raise ValueError(
+                    "The latest successful export does not match the confirmed human classification; "
+                    "export the current crop before creating CNN training targets."
+                )
             suggestions = {
                 "yolo": {"class_id": row["yolo_original_class_id"],
                          "class_name": row["yolo_original_class_name"],
@@ -2492,66 +2960,99 @@ class Database:
                 model_targets.append(("unified_body_images_fullbody", head, class_label,
                                       shared_registry, shared_version, exact_labels or []))
 
-            if category == "fullbody":
-                fullbody_target = row["fullbody_cnn_target"] or row["fullbody_state"]
+            fullbody_target = derived["fullbody"] or row["fullbody_cnn_target"]
+            if fullbody_target:
                 if fullbody_target not in {"clothed", "topless", "bottomless", "bra", "panty"}:
                     raise ValueError("Choose a Fullbody CNN target from its five-class head.")
-                if region == "person" or not (region == "fullbody" or region.startswith("fullbody_")):
-                    raise ValueError("Fullbody CNN targets require a YOLO Fullbody detection; person is not Fullbody.")
                 add_shared("fullbody", fullbody_target, subtags)
-            elif category == "body_images":
-                if region in {"face", "boobs", "ass", "pussy", "legs"}:
-                    cum_evaluated = bool(row["body_images_cum_evaluated"])
-                    accessory_evaluated = bool(row["body_images_accessory_evaluated"])
-                    if cum_evaluated or accessory_evaluated:
-                        cum_target = bool(row["body_images_cum_target"]) if cum_evaluated else None
-                        accessory_target = bool(row["body_images_accessory_target"]) if accessory_evaluated else None
-                        if cum_evaluated and not isinstance(row["body_images_cum_target"], (int, type(None))):
-                            raise ValueError("Cum target must be a binary value.")
-                        if accessory_evaluated and not isinstance(row["body_images_accessory_target"], (int, type(None))):
-                            raise ValueError("Accessory target must be a binary value.")
-                        target_mask = json.dumps({
-                            "cum": {"target": cum_target, "evaluated": cum_evaluated},
-                            "accessory": {"target": accessory_target, "evaluated": accessory_evaluated},
-                        }, sort_keys=True)
-                        if cum_evaluated and accessory_evaluated:
-                            class_label = ("body_images_none" if (
-                                not cum_target and not accessory_target
-                            ) else "body_images_multi_label")
-                        elif cum_evaluated:
-                            class_label = "bodypart_cum"
-                        elif accessory_evaluated:
-                            class_label = "bodypart_acc"
-                        else:
-                            class_label = "body_images_pending"
-                        model_targets.append(("unified_body_images_fullbody", "body_images", class_label,
-                                              shared_registry, shared_version, subtags))
-                        model_targets[-1] = (*model_targets[-1], target_mask)
-                elif region == "portrait_frame" and label in {"portrait", "tportrait"}:
-                    add_shared("portrait", label, [label])
-                elif row["body_images_cnn_target"]:
-                    raise ValueError("Body Images evidence requires a YOLO body-region crop, not a Portrait crop.")
-            if row["arousal_cnn_target"]:
-                if row["arousal_cnn_target"] not in {"aroused", "edging"}:
+
+            body_flags = (
+                derived["body_cum"] is not None or bool(row["body_images_cum_evaluated"]),
+                derived["body_accessory"] is not None or bool(row["body_images_accessory_evaluated"]),
+            )
+            if any(body_flags):
+                cum_evaluated, accessory_evaluated = body_flags
+                cum_target = (
+                    bool(derived["body_cum"])
+                    if derived["body_cum"] is not None
+                    else bool(row["body_images_cum_target"]) if cum_evaluated else None
+                )
+                accessory_target = (
+                    bool(derived["body_accessory"])
+                    if derived["body_accessory"] is not None
+                    else bool(row["body_images_accessory_target"]) if accessory_evaluated else None
+                )
+                if derived["body_cum"] is None and cum_evaluated and row["body_images_cum_target"] not in (0, 1, False, True):
+                    raise ValueError("Cum target must be a binary value.")
+                if derived["body_accessory"] is None and accessory_evaluated and row["body_images_accessory_target"] not in (0, 1, False, True):
+                    raise ValueError("Accessory target must be a binary value.")
+                target_mask = json.dumps({
+                    "cum": {"target": cum_target, "evaluated": cum_evaluated},
+                    "accessory": {"target": accessory_target, "evaluated": accessory_evaluated},
+                }, sort_keys=True)
+                if cum_evaluated and accessory_evaluated:
+                    class_label = ("body_images_none" if not cum_target and not accessory_target
+                                   else "body_images_multi_label")
+                elif cum_evaluated:
+                    class_label = "bodypart_cum"
+                else:
+                    class_label = "bodypart_acc"
+                model_targets.append(("unified_body_images_fullbody", "body_images", class_label,
+                                      shared_registry, shared_version, subtags, target_mask))
+            elif row["body_images_cnn_target"]:
+                if row["body_images_cnn_target"] not in {"bodypart_cum", "bodypart_acc"}:
+                    raise ValueError("Choose a Body Images evidence class from its approved registry.")
+                add_shared("body_images", row["body_images_cnn_target"], subtags)
+
+            portrait_target = derived["portrait"] or row["portrait_cnn_target"]
+            if portrait_target:
+                if portrait_target not in {"portrait", "tportrait"}:
+                    raise ValueError("Choose a Portrait target from the shared CNN registry.")
+                add_shared("portrait", portrait_target, [portrait_target])
+            arousal_target = derived["arousal"] or row["arousal_cnn_target"]
+            if arousal_target:
+                if arousal_target not in {"aroused", "edging"}:
                     raise ValueError("Choose an Arousal class from the shared CNN registry.")
+                from app.core.classification_eligibility import shared_head_eligible
+                if row["category"] not in {"body_images", "clothing"}:
+                    raise ValueError("Arousal targets are eligible only for Body Images and Clothing.")
                 if not shared_head_eligible("arousal", region):
-                    raise ValueError(f"Arousal is not eligible for YOLO region {region!r}.")
-                add_shared("arousal", row["arousal_cnn_target"])
-            if row["corruption_cnn_target"]:
-                if row["corruption_cnn_target"] not in {"slut", "conservative", "whore", "u_whore"}:
+                    if row["category"] != "clothing":
+                        raise ValueError("Arousal target is not eligible for this crop region.")
+                add_shared("arousal", arousal_target)
+            corruption_target = derived["corruption"] or row["corruption_cnn_target"]
+            if corruption_target:
+                if corruption_target not in {"slut", "conservative", "whore", "u_whore"}:
                     raise ValueError("Choose a Corruption class from the shared CNN registry.")
-                if not shared_head_eligible("corruption", region):
-                    raise ValueError(f"Corruption is not eligible for YOLO region {region!r}.")
-                add_shared("corruption", row["corruption_cnn_target"])
-            if category == "clothing":
-                if not shared_head_eligible("clothing_broad", region):
-                    raise ValueError(f"Clothing Broad is not eligible for YOLO region {region!r}.")
-                if not shared_head_eligible("clothing_fine", region):
-                    raise ValueError(f"Clothing Detailed is not eligible for YOLO region {region!r}.")
-                model_targets = [("clothing_broad", "clothing_broad", row["clothing_broad_family"],
-                                  "clothing_classifier", "clothing-broad-v2-12class", []),
-                                 ("clothing_fine", "clothing_fine", label,
-                                  REGISTRY_ID, REGISTRY_VERSION, subtags)]
+                add_shared("corruption", corruption_target)
+            valid_families = {item["class_name"] for item in clothing_classes()}
+            if row["clothing_broad_cnn_target"]:
+                if row["clothing_broad_cnn_target"] not in valid_families:
+                    raise ValueError("Choose a Clothing Broad target from its approved registry.")
+                model_targets.append(("clothing_broad", "clothing_broad",
+                                      row["clothing_broad_cnn_target"],
+                                      "clothing_classifier", "clothing-broad-v2-12class", []))
+            if row["clothing_fine_cnn_target"]:
+                model_targets.append(("clothing_fine", "clothing_fine",
+                                      row["clothing_fine_cnn_target"],
+                                      REGISTRY_ID, REGISTRY_VERSION, subtags))
+
+            requires_corruption = any(
+                (task == "unified_body_images_fullbody" and head in {"body_images", "fullbody"})
+                or task in {"clothing_broad", "clothing_fine"}
+                for task, head, *_ in model_targets
+            )
+            if requires_corruption and not row["corruption_cnn_target"]:
+                raise ValueError("Missing required Corruption State")
+
+            if model_targets:
+                from app.core.yolo_registry import is_approved_yolo_identity
+                if not is_approved_yolo_identity(
+                        int(row["yolo_class_id"]), str(row["yolo_class_name"] or "")):
+                    raise ValueError(
+                        "This historical YOLO class is not an exact match for the approved registry; "
+                        "correct it before confirming training data."
+                    )
             inserted = []
             for target_row in model_targets:
                 task, head, class_label, taxonomy_id, taxonomy_version = target_row[:5]
@@ -2604,10 +3105,16 @@ class Database:
         with self.connect() as connection:
             rows = connection.execute(
                 f"""SELECT te.*,s.path AS source_path,s.width,s.height,
-                          d.class_id AS yolo_class_id,d.class_name AS yolo_class_name
+                          d.class_id AS yolo_class_id,d.class_name AS yolo_class_name,
+                          ncc.category AS normal_category,ncc.main_tag AS normal_main_tag,
+                          ncc.subtags_json AS normal_subtags_json,
+                          ncc.location_value AS normal_location_value,
+                          ncc.taxonomy_version AS normal_taxonomy_version
                     FROM training_examples te
                     JOIN source_images s ON s.id=te.source_image_id
                     LEFT JOIN yolo_detections d ON d.id=te.detection_id
+                    LEFT JOIN normal_crop_choices ncc
+                      ON ncc.proposal_id=te.proposal_id AND te.workflow='normal_processing'
                     WHERE te.human_confirmed=1 AND te.training_eligible=1
                       AND te.source_sha256=s.content_sha256 {clause}
                       AND (te.workflow<>'professional_review' OR EXISTS(
@@ -3490,6 +3997,11 @@ class Database:
                  int(clothing_cnn_training_eligible), int(unified_cnn_training_eligible),
                  int(broad_clothing_training_eligible), int(corruption_training_eligible), model_version, taxonomy_version),
             )
+            if geometry_changed and proposal_id is not None:
+                connection.execute(
+                    """UPDATE normal_crop_choices SET human_confirmed=0,updated_at=CURRENT_TIMESTAMP
+                       WHERE proposal_id=? AND is_invalid=0""", (int(proposal_id),)
+                )
             if detection is not None and (geometry_changed or class_changed) and updated_bbox:
                 self._invalidate_task_reviews(connection, int(detection["id"]), updated_bbox,
                                               int(cursor.lastrowid),

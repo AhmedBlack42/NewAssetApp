@@ -1,0 +1,3418 @@
+{
+  "source_root": "F:\\My Tools\\New folder\\NewAssetApp\\train_data\\yolo",
+  "image_file_count": 684,
+  "annotation_label_file_count": 653,
+  "matching_image_label_pairs": 653,
+  "images_without_labels": 31,
+  "labels_without_images": 0,
+  "empty_label_files": 0,
+  "nonempty_label_files": 653,
+  "files_with_invalid_line_structure": 0,
+  "invalid_line_details": [],
+  "files_with_class_ids_outside_historical_0_31": 0,
+  "class_id_details": [],
+  "files_with_coordinates_outside_0_1": 0,
+  "coordinate_details": [],
+  "files_with_nonpositive_width_or_height": 1,
+  "nonpositive_box_details": [
+    {
+      "image": "review_required/train/images/81585669_003_f6de.jpg",
+      "label": "review_required/train/labels/81585669_003_f6de.txt",
+      "line": 8,
+      "text": "5 0.550147 0.577764 0.000000 0.006762",
+      "width": 0.0,
+      "height": 0.006762
+    }
+  ],
+  "ambiguous_stem_count": 0,
+  "ambiguous_stems": [],
+  "conflicting_or_quarantined_pairs": [
+    {
+      "image": "train_data/yolo/review_required/train/images/81585669_003_f6de.jpg",
+      "label": "train_data/yolo/review_required/train/labels/81585669_003_f6de.txt",
+      "source_image": "train_data/YOLO_Project/dataset/images/train/81585669_003_f6de.jpg",
+      "source_label": "train_data/YOLO_Project/dataset/labels/train/81585669_003_f6de.txt",
+      "invalid_lines": [
+        {
+          "line": 8,
+          "text": "5 0.550147 0.577764 0.000000 0.006762",
+          "reason": "invalid class ID or normalized box"
+        }
+      ],
+      "reason": "Quarantined historical pair; not active training data."
+    }
+  ],
+  "pair_split_directory_mismatch_count": 251,
+  "missing_image_details": [
+    {
+      "image": "images/train/25612293_003_9977.jpg"
+    },
+    {
+      "image": "images/train/25612293_007_67e8.jpg"
+    },
+    {
+      "image": "images/train/25612293_017_63aa.jpg"
+    },
+    {
+      "image": "images/train/26461358_003_b527.jpg"
+    },
+    {
+      "image": "images/train/26461358_010_e9fe.jpg"
+    },
+    {
+      "image": "images/train/39457216_024_c165.jpg"
+    },
+    {
+      "image": "images/train/39457216_025_43ef.jpg"
+    },
+    {
+      "image": "images/train/41722352_057_d94b.jpg"
+    },
+    {
+      "image": "images/train/45449178_002_0171.jpg"
+    },
+    {
+      "image": "images/train/46543923_010_cac0.jpg"
+    },
+    {
+      "image": "images/train/46543923_050_853d.jpg"
+    },
+    {
+      "image": "images/train/51808757_005_8bd2.jpg"
+    },
+    {
+      "image": "images/train/51808757_025_ca58.jpg"
+    },
+    {
+      "image": "images/train/57521166_001_d068.jpg"
+    },
+    {
+      "image": "images/train/57521166_009_41f1.jpg"
+    },
+    {
+      "image": "images/train/57521166_029_c9e3.jpg"
+    },
+    {
+      "image": "images/train/58728281_020_d24b.jpg"
+    },
+    {
+      "image": "images/train/58728281_047_4f7e.jpg"
+    },
+    {
+      "image": "images/train/58728281_059_a680.jpg"
+    },
+    {
+      "image": "images/train/71328784_006_2eeb.jpg"
+    },
+    {
+      "image": "images/train/71328784_037_2c7b.jpg"
+    },
+    {
+      "image": "images/train/77287640_003_a90f.jpg"
+    },
+    {
+      "image": "images/train/78650184_039_d970.jpg"
+    },
+    {
+      "image": "images/train/80983975_004_991e.jpg"
+    },
+    {
+      "image": "images/train/80983975_026_bc48.jpg"
+    },
+    {
+      "image": "images/train/81455352_009_66eb.jpg"
+    },
+    {
+      "image": "images/train/88150748_002_df0e.jpg"
+    },
+    {
+      "image": "images/train/88150748_004_3c56.jpg"
+    },
+    {
+      "image": "images/train/88150748_005_3c56.jpg"
+    },
+    {
+      "image": "images/train/88150748_006_4a16.jpg"
+    },
+    {
+      "image": "images/train/93578140_054_b0ca.jpg"
+    }
+  ],
+  "orphan_label_details": [],
+  "empty_label_details": [],
+  "matched_pairs": [
+    {
+      "image": "images/train/11181242_012_6648.jpg",
+      "label": "labels/train/11181242_012_6648.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/11181242_017_47eb.jpg",
+      "label": "labels/train/11181242_017_47eb.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/11730832_033_362d.jpg",
+      "label": "labels/train/11730832_033_362d.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/18479506_014_a9a3.jpg",
+      "label": "labels/train/18479506_014_a9a3.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/20662577_037_29fd.jpg",
+      "label": "labels/train/20662577_037_29fd.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/29130049_009_72e2.jpg",
+      "label": "labels/train/29130049_009_72e2.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/39432417_008_c48d.jpg",
+      "label": "labels/train/39432417_008_c48d.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/44802983_006_3f91.jpg",
+      "label": "labels/train/44802983_006_3f91.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/44802983_009_55c4.jpg",
+      "label": "labels/train/44802983_009_55c4.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/44802983_017_fdab.jpg",
+      "label": "labels/train/44802983_017_fdab.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/44802983_018_bd8f.jpg",
+      "label": "labels/train/44802983_018_bd8f.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/75926877_047_55ed.jpg",
+      "label": "labels/train/75926877_047_55ed.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/77377811_001_2a55.jpg",
+      "label": "labels/train/77377811_001_2a55.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/77377811_003_3231.jpg",
+      "label": "labels/train/77377811_003_3231.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/78603120_009_8d3d.jpg",
+      "label": "labels/train/78603120_009_8d3d.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "review_required/train/images/81585669_003_f6de.jpg",
+      "label": "review_required/train/labels/81585669_003_f6de.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/91517639_002_2783.jpg",
+      "label": "labels/train/91517639_002_2783.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/91517639_003_234c.jpg",
+      "label": "labels/train/91517639_003_234c.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/91517639_009_70b4.jpg",
+      "label": "labels/train/91517639_009_70b4.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/97501539_005_4043.jpg",
+      "label": "labels/train/97501539_005_4043.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/97501539_007_e02e.jpg",
+      "label": "labels/train/97501539_007_e02e.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/bottomless_1.jpg",
+      "label": "labels/train/bottomless_1.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/bottomless_10.jpg",
+      "label": "labels/train/bottomless_10.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/bottomless_11.jpg",
+      "label": "labels/train/bottomless_11.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/bottomless_12.jpg",
+      "label": "labels/train/bottomless_12.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/bottomless_13.jpg",
+      "label": "labels/val/bottomless_13.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/bottomless_14.jpg",
+      "label": "labels/val/bottomless_14.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/bottomless_15.jpg",
+      "label": "labels/val/bottomless_15.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/bottomless_16.jpg",
+      "label": "labels/val/bottomless_16.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/bottomless_17.jpg",
+      "label": "labels/val/bottomless_17.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/bottomless_18.jpg",
+      "label": "labels/val/bottomless_18.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/bottomless_19.jpg",
+      "label": "labels/val/bottomless_19.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/bottomless_2.jpg",
+      "label": "labels/train/bottomless_2.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/bottomless_20.jpg",
+      "label": "labels/val/bottomless_20.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/bottomless_21.jpg",
+      "label": "labels/val/bottomless_21.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/bottomless_22.jpg",
+      "label": "labels/val/bottomless_22.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/bottomless_23.jpg",
+      "label": "labels/val/bottomless_23.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/bottomless_24.jpg",
+      "label": "labels/val/bottomless_24.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/bottomless_25.jpg",
+      "label": "labels/val/bottomless_25.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/bottomless_26.jpg",
+      "label": "labels/val/bottomless_26.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/bottomless_27.jpg",
+      "label": "labels/val/bottomless_27.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/bottomless_28.jpg",
+      "label": "labels/val/bottomless_28.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/bottomless_29.jpg",
+      "label": "labels/val/bottomless_29.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/bottomless_3.jpg",
+      "label": "labels/train/bottomless_3.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/bottomless_30.jpg",
+      "label": "labels/val/bottomless_30.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/bottomless_31.jpg",
+      "label": "labels/val/bottomless_31.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/bottomless_32.jpg",
+      "label": "labels/val/bottomless_32.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/bottomless_4.jpg",
+      "label": "labels/train/bottomless_4.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/bottomless_5.jpg",
+      "label": "labels/train/bottomless_5.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/bottomless_6.jpg",
+      "label": "labels/train/bottomless_6.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/bottomless_7.jpg",
+      "label": "labels/train/bottomless_7.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/bottomless_8.jpg",
+      "label": "labels/train/bottomless_8.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/bottomless_9.jpg",
+      "label": "labels/train/bottomless_9.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_1.jpg",
+      "label": "labels/train/clothed_1.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_10.jpg",
+      "label": "labels/train/clothed_10.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_11.jpg",
+      "label": "labels/train/clothed_11.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_12.jpg",
+      "label": "labels/train/clothed_12.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_13.jpg",
+      "label": "labels/train/clothed_13.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_14.jpg",
+      "label": "labels/train/clothed_14.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_15.jpg",
+      "label": "labels/train/clothed_15.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_16.jpg",
+      "label": "labels/train/clothed_16.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_17.jpg",
+      "label": "labels/train/clothed_17.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_18.jpg",
+      "label": "labels/train/clothed_18.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_19.jpg",
+      "label": "labels/train/clothed_19.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_2.jpg",
+      "label": "labels/train/clothed_2.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_20.jpg",
+      "label": "labels/train/clothed_20.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_21.jpg",
+      "label": "labels/train/clothed_21.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_22.jpg",
+      "label": "labels/train/clothed_22.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_23.jpg",
+      "label": "labels/train/clothed_23.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_24.jpg",
+      "label": "labels/train/clothed_24.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_25.jpg",
+      "label": "labels/train/clothed_25.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_26.jpg",
+      "label": "labels/train/clothed_26.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_27.jpg",
+      "label": "labels/train/clothed_27.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_28.jpg",
+      "label": "labels/train/clothed_28.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_29.jpg",
+      "label": "labels/train/clothed_29.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_3.jpg",
+      "label": "labels/train/clothed_3.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_30.jpg",
+      "label": "labels/train/clothed_30.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_31.jpg",
+      "label": "labels/train/clothed_31.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_32.jpg",
+      "label": "labels/val/clothed_32.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/clothed_33.jpg",
+      "label": "labels/val/clothed_33.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/clothed_34.jpg",
+      "label": "labels/val/clothed_34.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/clothed_35.jpg",
+      "label": "labels/val/clothed_35.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/clothed_36.jpg",
+      "label": "labels/val/clothed_36.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/clothed_37.jpg",
+      "label": "labels/val/clothed_37.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/clothed_38.jpg",
+      "label": "labels/val/clothed_38.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/clothed_39.jpg",
+      "label": "labels/val/clothed_39.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/clothed_4.jpg",
+      "label": "labels/train/clothed_4.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_40.jpg",
+      "label": "labels/val/clothed_40.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/clothed_41.jpg",
+      "label": "labels/val/clothed_41.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/clothed_42.jpg",
+      "label": "labels/val/clothed_42.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/clothed_43.jpg",
+      "label": "labels/val/clothed_43.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/clothed_44.jpg",
+      "label": "labels/val/clothed_44.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/clothed_45.jpg",
+      "label": "labels/val/clothed_45.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/clothed_46.jpg",
+      "label": "labels/val/clothed_46.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/clothed_47.jpg",
+      "label": "labels/val/clothed_47.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/clothed_48.jpg",
+      "label": "labels/val/clothed_48.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/clothed_49.jpg",
+      "label": "labels/val/clothed_49.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/clothed_5.jpg",
+      "label": "labels/train/clothed_5.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_50.jpg",
+      "label": "labels/val/clothed_50.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/clothed_51.jpg",
+      "label": "labels/val/clothed_51.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/clothed_52.jpg",
+      "label": "labels/val/clothed_52.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/clothed_6.jpg",
+      "label": "labels/train/clothed_6.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_7.jpg",
+      "label": "labels/train/clothed_7.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_8.jpg",
+      "label": "labels/train/clothed_8.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/clothed_9.jpg",
+      "label": "labels/train/clothed_9.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_1.jpg",
+      "label": "labels/train/event_actions_1.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_10.jpg",
+      "label": "labels/train/event_actions_10.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_100.jpg",
+      "label": "labels/val/event_actions_100.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_11.jpg",
+      "label": "labels/train/event_actions_11.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_12.jpg",
+      "label": "labels/train/event_actions_12.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_13.jpg",
+      "label": "labels/train/event_actions_13.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_14.jpg",
+      "label": "labels/train/event_actions_14.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_15.jpg",
+      "label": "labels/train/event_actions_15.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_16.jpg",
+      "label": "labels/train/event_actions_16.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_17.jpg",
+      "label": "labels/train/event_actions_17.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_18.jpg",
+      "label": "labels/train/event_actions_18.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_19.jpg",
+      "label": "labels/train/event_actions_19.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_2.jpg",
+      "label": "labels/train/event_actions_2.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_20.jpg",
+      "label": "labels/train/event_actions_20.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_21.jpg",
+      "label": "labels/train/event_actions_21.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_22.jpg",
+      "label": "labels/train/event_actions_22.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_23.jpg",
+      "label": "labels/train/event_actions_23.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_24.jpg",
+      "label": "labels/train/event_actions_24.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_25.jpg",
+      "label": "labels/train/event_actions_25.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_26.jpg",
+      "label": "labels/train/event_actions_26.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_27.jpg",
+      "label": "labels/train/event_actions_27.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_28.jpg",
+      "label": "labels/train/event_actions_28.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_29.jpg",
+      "label": "labels/train/event_actions_29.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_3.jpg",
+      "label": "labels/train/event_actions_3.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_30.jpg",
+      "label": "labels/train/event_actions_30.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_31.jpg",
+      "label": "labels/train/event_actions_31.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_32.jpg",
+      "label": "labels/train/event_actions_32.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_33.jpg",
+      "label": "labels/train/event_actions_33.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_34.jpg",
+      "label": "labels/train/event_actions_34.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_35.jpg",
+      "label": "labels/train/event_actions_35.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_36.jpg",
+      "label": "labels/train/event_actions_36.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_37.jpg",
+      "label": "labels/train/event_actions_37.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_38.jpg",
+      "label": "labels/train/event_actions_38.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_39.jpg",
+      "label": "labels/train/event_actions_39.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_4.jpg",
+      "label": "labels/train/event_actions_4.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_40.jpg",
+      "label": "labels/train/event_actions_40.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_41.jpg",
+      "label": "labels/train/event_actions_41.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_42.jpg",
+      "label": "labels/train/event_actions_42.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_43.jpg",
+      "label": "labels/train/event_actions_43.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_44.jpg",
+      "label": "labels/train/event_actions_44.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_45.jpg",
+      "label": "labels/train/event_actions_45.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_46.jpg",
+      "label": "labels/train/event_actions_46.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_47.jpg",
+      "label": "labels/train/event_actions_47.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_48.jpg",
+      "label": "labels/train/event_actions_48.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_49.jpg",
+      "label": "labels/train/event_actions_49.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_5.jpg",
+      "label": "labels/train/event_actions_5.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_50.jpg",
+      "label": "labels/train/event_actions_50.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_51.jpg",
+      "label": "labels/train/event_actions_51.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_52.jpg",
+      "label": "labels/train/event_actions_52.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_53.jpg",
+      "label": "labels/train/event_actions_53.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_54.jpg",
+      "label": "labels/train/event_actions_54.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_55.jpg",
+      "label": "labels/train/event_actions_55.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_56.jpg",
+      "label": "labels/train/event_actions_56.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_57.jpg",
+      "label": "labels/train/event_actions_57.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_58.jpg",
+      "label": "labels/train/event_actions_58.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_59.jpg",
+      "label": "labels/train/event_actions_59.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_6.jpg",
+      "label": "labels/train/event_actions_6.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_60.jpg",
+      "label": "labels/train/event_actions_60.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_61.jpg",
+      "label": "labels/train/event_actions_61.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_62.jpg",
+      "label": "labels/train/event_actions_62.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_63.jpg",
+      "label": "labels/train/event_actions_63.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_64.jpg",
+      "label": "labels/train/event_actions_64.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_65.jpg",
+      "label": "labels/train/event_actions_65.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_66.jpg",
+      "label": "labels/train/event_actions_66.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_67.jpg",
+      "label": "labels/train/event_actions_67.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_68.jpg",
+      "label": "labels/train/event_actions_68.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_69.jpg",
+      "label": "labels/train/event_actions_69.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_7.jpg",
+      "label": "labels/train/event_actions_7.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_70.jpg",
+      "label": "labels/train/event_actions_70.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_71.jpg",
+      "label": "labels/val/event_actions_71.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_72.jpg",
+      "label": "labels/val/event_actions_72.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_73.jpg",
+      "label": "labels/val/event_actions_73.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_74.jpg",
+      "label": "labels/val/event_actions_74.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_75.jpg",
+      "label": "labels/val/event_actions_75.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_76.jpg",
+      "label": "labels/val/event_actions_76.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_77.jpg",
+      "label": "labels/val/event_actions_77.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_78.jpg",
+      "label": "labels/val/event_actions_78.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_79.jpg",
+      "label": "labels/val/event_actions_79.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_8.jpg",
+      "label": "labels/train/event_actions_8.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_80.jpg",
+      "label": "labels/val/event_actions_80.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_81.jpg",
+      "label": "labels/val/event_actions_81.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_82.jpg",
+      "label": "labels/val/event_actions_82.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_83.jpg",
+      "label": "labels/val/event_actions_83.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_84.jpg",
+      "label": "labels/val/event_actions_84.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_85.jpg",
+      "label": "labels/val/event_actions_85.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_86.jpg",
+      "label": "labels/val/event_actions_86.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_87.jpg",
+      "label": "labels/val/event_actions_87.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_88.jpg",
+      "label": "labels/val/event_actions_88.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_89.jpg",
+      "label": "labels/val/event_actions_89.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_9.jpg",
+      "label": "labels/train/event_actions_9.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/event_actions_90.jpg",
+      "label": "labels/val/event_actions_90.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_91.jpg",
+      "label": "labels/val/event_actions_91.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_92.jpg",
+      "label": "labels/val/event_actions_92.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_93.jpg",
+      "label": "labels/val/event_actions_93.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_94.jpg",
+      "label": "labels/val/event_actions_94.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_95.jpg",
+      "label": "labels/val/event_actions_95.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_96.jpg",
+      "label": "labels/val/event_actions_96.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_97.jpg",
+      "label": "labels/val/event_actions_97.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_98.jpg",
+      "label": "labels/val/event_actions_98.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/event_actions_99.jpg",
+      "label": "labels/val/event_actions_99.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_athletic_1.jpg",
+      "label": "labels/train/fullbody_athletic_1.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_10.jpg",
+      "label": "labels/train/fullbody_athletic_10.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_11.jpg",
+      "label": "labels/train/fullbody_athletic_11.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_12.jpg",
+      "label": "labels/train/fullbody_athletic_12.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_13.jpg",
+      "label": "labels/train/fullbody_athletic_13.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_14.jpg",
+      "label": "labels/train/fullbody_athletic_14.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_15.jpg",
+      "label": "labels/train/fullbody_athletic_15.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_16.jpg",
+      "label": "labels/train/fullbody_athletic_16.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_17.jpg",
+      "label": "labels/train/fullbody_athletic_17.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_18.jpg",
+      "label": "labels/train/fullbody_athletic_18.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_19.jpg",
+      "label": "labels/train/fullbody_athletic_19.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_2.jpg",
+      "label": "labels/train/fullbody_athletic_2.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_20.jpg",
+      "label": "labels/train/fullbody_athletic_20.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_21.jpg",
+      "label": "labels/train/fullbody_athletic_21.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_22.jpg",
+      "label": "labels/train/fullbody_athletic_22.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_23.jpg",
+      "label": "labels/train/fullbody_athletic_23.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_24.jpg",
+      "label": "labels/train/fullbody_athletic_24.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_25.jpg",
+      "label": "labels/train/fullbody_athletic_25.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_26.jpg",
+      "label": "labels/train/fullbody_athletic_26.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_27.jpg",
+      "label": "labels/train/fullbody_athletic_27.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_28.jpg",
+      "label": "labels/train/fullbody_athletic_28.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_29.jpg",
+      "label": "labels/train/fullbody_athletic_29.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_3.jpg",
+      "label": "labels/train/fullbody_athletic_3.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_30.jpg",
+      "label": "labels/train/fullbody_athletic_30.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_31.jpg",
+      "label": "labels/val/fullbody_athletic_31.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_athletic_32.jpg",
+      "label": "labels/val/fullbody_athletic_32.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_athletic_33.jpg",
+      "label": "labels/val/fullbody_athletic_33.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_athletic_34.jpg",
+      "label": "labels/val/fullbody_athletic_34.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_athletic_35.jpg",
+      "label": "labels/val/fullbody_athletic_35.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_athletic_36.jpg",
+      "label": "labels/val/fullbody_athletic_36.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_athletic_37.jpg",
+      "label": "labels/val/fullbody_athletic_37.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_athletic_38.jpg",
+      "label": "labels/val/fullbody_athletic_38.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_athletic_39.jpg",
+      "label": "labels/val/fullbody_athletic_39.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_athletic_4.jpg",
+      "label": "labels/train/fullbody_athletic_4.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_40.jpg",
+      "label": "labels/val/fullbody_athletic_40.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_athletic_41.jpg",
+      "label": "labels/val/fullbody_athletic_41.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_athletic_42.jpg",
+      "label": "labels/val/fullbody_athletic_42.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_athletic_43.jpg",
+      "label": "labels/val/fullbody_athletic_43.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_athletic_44.jpg",
+      "label": "labels/val/fullbody_athletic_44.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_athletic_45.jpg",
+      "label": "labels/val/fullbody_athletic_45.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_athletic_46.jpg",
+      "label": "labels/val/fullbody_athletic_46.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_athletic_47.jpg",
+      "label": "labels/val/fullbody_athletic_47.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_athletic_48.jpg",
+      "label": "labels/val/fullbody_athletic_48.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_athletic_49.jpg",
+      "label": "labels/val/fullbody_athletic_49.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_athletic_5.jpg",
+      "label": "labels/train/fullbody_athletic_5.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_50.jpg",
+      "label": "labels/val/fullbody_athletic_50.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_athletic_6.jpg",
+      "label": "labels/train/fullbody_athletic_6.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_7.jpg",
+      "label": "labels/train/fullbody_athletic_7.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_8.jpg",
+      "label": "labels/train/fullbody_athletic_8.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_athletic_9.jpg",
+      "label": "labels/train/fullbody_athletic_9.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_1.jpg",
+      "label": "labels/train/fullbody_bikini_1.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_10.jpg",
+      "label": "labels/train/fullbody_bikini_10.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_11.jpg",
+      "label": "labels/train/fullbody_bikini_11.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_12.jpg",
+      "label": "labels/train/fullbody_bikini_12.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_13.jpg",
+      "label": "labels/train/fullbody_bikini_13.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_14.jpg",
+      "label": "labels/train/fullbody_bikini_14.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_15.jpg",
+      "label": "labels/train/fullbody_bikini_15.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_16.jpg",
+      "label": "labels/train/fullbody_bikini_16.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_17.jpg",
+      "label": "labels/train/fullbody_bikini_17.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_18.jpg",
+      "label": "labels/train/fullbody_bikini_18.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_19.jpg",
+      "label": "labels/train/fullbody_bikini_19.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_2.jpg",
+      "label": "labels/train/fullbody_bikini_2.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_20.jpg",
+      "label": "labels/train/fullbody_bikini_20.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_21.jpg",
+      "label": "labels/train/fullbody_bikini_21.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_22.jpg",
+      "label": "labels/train/fullbody_bikini_22.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_23.jpg",
+      "label": "labels/train/fullbody_bikini_23.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_24.jpg",
+      "label": "labels/train/fullbody_bikini_24.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_25.jpg",
+      "label": "labels/train/fullbody_bikini_25.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_26.jpg",
+      "label": "labels/train/fullbody_bikini_26.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_27.jpg",
+      "label": "labels/train/fullbody_bikini_27.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_28.jpg",
+      "label": "labels/train/fullbody_bikini_28.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_29.jpg",
+      "label": "labels/train/fullbody_bikini_29.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_3.jpg",
+      "label": "labels/train/fullbody_bikini_3.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_30.jpg",
+      "label": "labels/train/fullbody_bikini_30.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_31.jpg",
+      "label": "labels/val/fullbody_bikini_31.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_bikini_32.jpg",
+      "label": "labels/val/fullbody_bikini_32.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_bikini_33.jpg",
+      "label": "labels/val/fullbody_bikini_33.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_bikini_34.jpg",
+      "label": "labels/val/fullbody_bikini_34.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_bikini_35.jpg",
+      "label": "labels/val/fullbody_bikini_35.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_bikini_36.jpg",
+      "label": "labels/val/fullbody_bikini_36.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_bikini_37.jpg",
+      "label": "labels/val/fullbody_bikini_37.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_bikini_38.jpg",
+      "label": "labels/val/fullbody_bikini_38.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_bikini_39.jpg",
+      "label": "labels/val/fullbody_bikini_39.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_bikini_4.jpg",
+      "label": "labels/train/fullbody_bikini_4.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_40.jpg",
+      "label": "labels/val/fullbody_bikini_40.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_bikini_41.jpg",
+      "label": "labels/val/fullbody_bikini_41.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_bikini_42.jpg",
+      "label": "labels/val/fullbody_bikini_42.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_bikini_43.jpg",
+      "label": "labels/val/fullbody_bikini_43.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_bikini_44.jpg",
+      "label": "labels/val/fullbody_bikini_44.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_bikini_45.jpg",
+      "label": "labels/val/fullbody_bikini_45.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_bikini_46.jpg",
+      "label": "labels/val/fullbody_bikini_46.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_bikini_47.jpg",
+      "label": "labels/val/fullbody_bikini_47.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_bikini_48.jpg",
+      "label": "labels/val/fullbody_bikini_48.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_bikini_49.jpg",
+      "label": "labels/val/fullbody_bikini_49.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_bikini_5.jpg",
+      "label": "labels/train/fullbody_bikini_5.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_50.jpg",
+      "label": "labels/val/fullbody_bikini_50.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_bikini_51.jpg",
+      "label": "labels/val/fullbody_bikini_51.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_bikini_6.jpg",
+      "label": "labels/train/fullbody_bikini_6.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_7.jpg",
+      "label": "labels/train/fullbody_bikini_7.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_8.jpg",
+      "label": "labels/train/fullbody_bikini_8.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_bikini_9.jpg",
+      "label": "labels/train/fullbody_bikini_9.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_1.jpg",
+      "label": "labels/train/fullbody_lingerie_1.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_10.jpg",
+      "label": "labels/train/fullbody_lingerie_10.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_11.jpg",
+      "label": "labels/train/fullbody_lingerie_11.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_12.jpg",
+      "label": "labels/train/fullbody_lingerie_12.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_13.jpg",
+      "label": "labels/train/fullbody_lingerie_13.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_14.jpg",
+      "label": "labels/train/fullbody_lingerie_14.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_15.jpg",
+      "label": "labels/train/fullbody_lingerie_15.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_16.jpg",
+      "label": "labels/train/fullbody_lingerie_16.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_17.jpg",
+      "label": "labels/train/fullbody_lingerie_17.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_18.jpg",
+      "label": "labels/train/fullbody_lingerie_18.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_19.jpg",
+      "label": "labels/train/fullbody_lingerie_19.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_2.jpg",
+      "label": "labels/train/fullbody_lingerie_2.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_20.jpg",
+      "label": "labels/train/fullbody_lingerie_20.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_21.jpg",
+      "label": "labels/train/fullbody_lingerie_21.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_22.jpg",
+      "label": "labels/train/fullbody_lingerie_22.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_23.jpg",
+      "label": "labels/train/fullbody_lingerie_23.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_24.jpg",
+      "label": "labels/train/fullbody_lingerie_24.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_25.jpg",
+      "label": "labels/train/fullbody_lingerie_25.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_26.jpg",
+      "label": "labels/train/fullbody_lingerie_26.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_27.jpg",
+      "label": "labels/train/fullbody_lingerie_27.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_28.jpg",
+      "label": "labels/train/fullbody_lingerie_28.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_29.jpg",
+      "label": "labels/train/fullbody_lingerie_29.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_3.jpg",
+      "label": "labels/train/fullbody_lingerie_3.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_30.jpg",
+      "label": "labels/train/fullbody_lingerie_30.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_31.jpg",
+      "label": "labels/val/fullbody_lingerie_31.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_lingerie_32.jpg",
+      "label": "labels/val/fullbody_lingerie_32.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_lingerie_33.jpg",
+      "label": "labels/val/fullbody_lingerie_33.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_lingerie_34.jpg",
+      "label": "labels/val/fullbody_lingerie_34.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_lingerie_35.jpg",
+      "label": "labels/val/fullbody_lingerie_35.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_lingerie_36.jpg",
+      "label": "labels/val/fullbody_lingerie_36.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_lingerie_37.jpg",
+      "label": "labels/val/fullbody_lingerie_37.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_lingerie_38.jpg",
+      "label": "labels/val/fullbody_lingerie_38.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_lingerie_39.jpg",
+      "label": "labels/val/fullbody_lingerie_39.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_lingerie_4.jpg",
+      "label": "labels/train/fullbody_lingerie_4.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_40.jpg",
+      "label": "labels/val/fullbody_lingerie_40.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_lingerie_41.jpg",
+      "label": "labels/val/fullbody_lingerie_41.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_lingerie_42.jpg",
+      "label": "labels/val/fullbody_lingerie_42.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_lingerie_43.jpg",
+      "label": "labels/val/fullbody_lingerie_43.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_lingerie_44.jpg",
+      "label": "labels/val/fullbody_lingerie_44.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_lingerie_45.jpg",
+      "label": "labels/val/fullbody_lingerie_45.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_lingerie_46.jpg",
+      "label": "labels/val/fullbody_lingerie_46.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_lingerie_47.jpg",
+      "label": "labels/val/fullbody_lingerie_47.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_lingerie_48.jpg",
+      "label": "labels/val/fullbody_lingerie_48.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_lingerie_49.jpg",
+      "label": "labels/val/fullbody_lingerie_49.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_lingerie_5.jpg",
+      "label": "labels/train/fullbody_lingerie_5.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_50.jpg",
+      "label": "labels/val/fullbody_lingerie_50.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_lingerie_6.jpg",
+      "label": "labels/train/fullbody_lingerie_6.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_7.jpg",
+      "label": "labels/train/fullbody_lingerie_7.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_8.jpg",
+      "label": "labels/train/fullbody_lingerie_8.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_lingerie_9.jpg",
+      "label": "labels/train/fullbody_lingerie_9.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_1.jpg",
+      "label": "labels/train/fullbody_maid_1.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_10.jpg",
+      "label": "labels/train/fullbody_maid_10.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_11.jpg",
+      "label": "labels/train/fullbody_maid_11.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_12.jpg",
+      "label": "labels/train/fullbody_maid_12.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_13.jpg",
+      "label": "labels/train/fullbody_maid_13.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_14.jpg",
+      "label": "labels/train/fullbody_maid_14.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_15.jpg",
+      "label": "labels/train/fullbody_maid_15.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_16.jpg",
+      "label": "labels/train/fullbody_maid_16.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_17.jpg",
+      "label": "labels/train/fullbody_maid_17.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_18.jpg",
+      "label": "labels/train/fullbody_maid_18.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_19.jpg",
+      "label": "labels/train/fullbody_maid_19.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_2.jpg",
+      "label": "labels/train/fullbody_maid_2.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_20.jpg",
+      "label": "labels/train/fullbody_maid_20.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_21.jpg",
+      "label": "labels/train/fullbody_maid_21.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_22.jpg",
+      "label": "labels/train/fullbody_maid_22.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_23.jpg",
+      "label": "labels/train/fullbody_maid_23.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_24.jpg",
+      "label": "labels/train/fullbody_maid_24.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_25.jpg",
+      "label": "labels/train/fullbody_maid_25.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_26.jpg",
+      "label": "labels/train/fullbody_maid_26.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_27.jpg",
+      "label": "labels/train/fullbody_maid_27.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_28.jpg",
+      "label": "labels/train/fullbody_maid_28.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_29.jpg",
+      "label": "labels/train/fullbody_maid_29.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_3.jpg",
+      "label": "labels/train/fullbody_maid_3.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_30.jpg",
+      "label": "labels/train/fullbody_maid_30.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_31.jpg",
+      "label": "labels/val/fullbody_maid_31.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_maid_32.jpg",
+      "label": "labels/val/fullbody_maid_32.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_maid_33.jpg",
+      "label": "labels/val/fullbody_maid_33.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_maid_34.jpg",
+      "label": "labels/val/fullbody_maid_34.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_maid_35.jpg",
+      "label": "labels/val/fullbody_maid_35.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_maid_36.jpg",
+      "label": "labels/val/fullbody_maid_36.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_maid_37.jpg",
+      "label": "labels/val/fullbody_maid_37.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_maid_38.jpg",
+      "label": "labels/val/fullbody_maid_38.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_maid_39.jpg",
+      "label": "labels/val/fullbody_maid_39.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_maid_4.jpg",
+      "label": "labels/train/fullbody_maid_4.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_40.jpg",
+      "label": "labels/val/fullbody_maid_40.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_maid_41.jpg",
+      "label": "labels/val/fullbody_maid_41.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_maid_42.jpg",
+      "label": "labels/val/fullbody_maid_42.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_maid_43.jpg",
+      "label": "labels/val/fullbody_maid_43.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_maid_44.jpg",
+      "label": "labels/val/fullbody_maid_44.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_maid_45.jpg",
+      "label": "labels/val/fullbody_maid_45.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_maid_46.jpg",
+      "label": "labels/val/fullbody_maid_46.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_maid_47.jpg",
+      "label": "labels/val/fullbody_maid_47.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_maid_48.jpg",
+      "label": "labels/val/fullbody_maid_48.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_maid_49.jpg",
+      "label": "labels/val/fullbody_maid_49.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_maid_5.jpg",
+      "label": "labels/train/fullbody_maid_5.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_50.jpg",
+      "label": "labels/val/fullbody_maid_50.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_maid_6.jpg",
+      "label": "labels/train/fullbody_maid_6.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_7.jpg",
+      "label": "labels/train/fullbody_maid_7.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_8.jpg",
+      "label": "labels/train/fullbody_maid_8.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_maid_9.jpg",
+      "label": "labels/train/fullbody_maid_9.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_1.jpg",
+      "label": "labels/train/fullbody_nurse_1.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_10.jpg",
+      "label": "labels/train/fullbody_nurse_10.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_11.jpg",
+      "label": "labels/train/fullbody_nurse_11.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_12.jpg",
+      "label": "labels/train/fullbody_nurse_12.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_13.jpg",
+      "label": "labels/train/fullbody_nurse_13.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_14.jpg",
+      "label": "labels/train/fullbody_nurse_14.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_15.jpg",
+      "label": "labels/train/fullbody_nurse_15.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_16.jpg",
+      "label": "labels/train/fullbody_nurse_16.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_17.jpg",
+      "label": "labels/train/fullbody_nurse_17.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_18.jpg",
+      "label": "labels/train/fullbody_nurse_18.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_19.jpg",
+      "label": "labels/train/fullbody_nurse_19.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_2.jpg",
+      "label": "labels/train/fullbody_nurse_2.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_20.jpg",
+      "label": "labels/train/fullbody_nurse_20.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_21.jpg",
+      "label": "labels/train/fullbody_nurse_21.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_22.jpg",
+      "label": "labels/train/fullbody_nurse_22.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_23.jpg",
+      "label": "labels/train/fullbody_nurse_23.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_24.jpg",
+      "label": "labels/train/fullbody_nurse_24.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_25.jpg",
+      "label": "labels/train/fullbody_nurse_25.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_26.jpg",
+      "label": "labels/train/fullbody_nurse_26.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_27.jpg",
+      "label": "labels/train/fullbody_nurse_27.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_28.jpg",
+      "label": "labels/train/fullbody_nurse_28.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_29.jpg",
+      "label": "labels/train/fullbody_nurse_29.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_3.jpg",
+      "label": "labels/train/fullbody_nurse_3.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_30.jpg",
+      "label": "labels/train/fullbody_nurse_30.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_31.jpg",
+      "label": "labels/val/fullbody_nurse_31.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_nurse_32.jpg",
+      "label": "labels/val/fullbody_nurse_32.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_nurse_33.jpg",
+      "label": "labels/val/fullbody_nurse_33.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_nurse_34.jpg",
+      "label": "labels/val/fullbody_nurse_34.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_nurse_35.jpg",
+      "label": "labels/val/fullbody_nurse_35.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_nurse_36.jpg",
+      "label": "labels/val/fullbody_nurse_36.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_nurse_37.jpg",
+      "label": "labels/val/fullbody_nurse_37.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_nurse_38.jpg",
+      "label": "labels/val/fullbody_nurse_38.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_nurse_39.jpg",
+      "label": "labels/val/fullbody_nurse_39.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_nurse_4.jpg",
+      "label": "labels/train/fullbody_nurse_4.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_40.jpg",
+      "label": "labels/val/fullbody_nurse_40.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_nurse_41.jpg",
+      "label": "labels/val/fullbody_nurse_41.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_nurse_42.jpg",
+      "label": "labels/val/fullbody_nurse_42.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_nurse_43.jpg",
+      "label": "labels/val/fullbody_nurse_43.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_nurse_44.jpg",
+      "label": "labels/val/fullbody_nurse_44.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_nurse_45.jpg",
+      "label": "labels/val/fullbody_nurse_45.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_nurse_46.jpg",
+      "label": "labels/val/fullbody_nurse_46.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_nurse_47.jpg",
+      "label": "labels/val/fullbody_nurse_47.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_nurse_48.jpg",
+      "label": "labels/val/fullbody_nurse_48.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_nurse_49.jpg",
+      "label": "labels/val/fullbody_nurse_49.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_nurse_5.jpg",
+      "label": "labels/train/fullbody_nurse_5.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_50.jpg",
+      "label": "labels/val/fullbody_nurse_50.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_nurse_6.jpg",
+      "label": "labels/train/fullbody_nurse_6.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_7.jpg",
+      "label": "labels/train/fullbody_nurse_7.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_8.jpg",
+      "label": "labels/train/fullbody_nurse_8.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_nurse_9.jpg",
+      "label": "labels/train/fullbody_nurse_9.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_1.jpg",
+      "label": "labels/train/fullbody_shower_1.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_10.jpg",
+      "label": "labels/train/fullbody_shower_10.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_11.jpg",
+      "label": "labels/train/fullbody_shower_11.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_12.jpg",
+      "label": "labels/train/fullbody_shower_12.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_13.jpg",
+      "label": "labels/train/fullbody_shower_13.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_14.jpg",
+      "label": "labels/train/fullbody_shower_14.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_15.jpg",
+      "label": "labels/train/fullbody_shower_15.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_16.jpg",
+      "label": "labels/train/fullbody_shower_16.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_17.jpg",
+      "label": "labels/train/fullbody_shower_17.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_18.jpg",
+      "label": "labels/train/fullbody_shower_18.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_19.jpg",
+      "label": "labels/train/fullbody_shower_19.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_2.jpg",
+      "label": "labels/train/fullbody_shower_2.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_20.jpg",
+      "label": "labels/train/fullbody_shower_20.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_21.jpg",
+      "label": "labels/train/fullbody_shower_21.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_22.jpg",
+      "label": "labels/train/fullbody_shower_22.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_23.jpg",
+      "label": "labels/train/fullbody_shower_23.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_24.jpg",
+      "label": "labels/train/fullbody_shower_24.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_25.jpg",
+      "label": "labels/train/fullbody_shower_25.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_26.jpg",
+      "label": "labels/train/fullbody_shower_26.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_27.jpg",
+      "label": "labels/train/fullbody_shower_27.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_28.jpg",
+      "label": "labels/train/fullbody_shower_28.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_29.jpg",
+      "label": "labels/train/fullbody_shower_29.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_3.jpg",
+      "label": "labels/train/fullbody_shower_3.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_30.jpg",
+      "label": "labels/train/fullbody_shower_30.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_31.jpg",
+      "label": "labels/val/fullbody_shower_31.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_shower_32.jpg",
+      "label": "labels/val/fullbody_shower_32.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_shower_33.jpg",
+      "label": "labels/val/fullbody_shower_33.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_shower_34.jpg",
+      "label": "labels/val/fullbody_shower_34.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_shower_35.jpg",
+      "label": "labels/val/fullbody_shower_35.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_shower_36.jpg",
+      "label": "labels/val/fullbody_shower_36.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_shower_37.jpg",
+      "label": "labels/val/fullbody_shower_37.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_shower_38.jpg",
+      "label": "labels/val/fullbody_shower_38.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_shower_39.jpg",
+      "label": "labels/val/fullbody_shower_39.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_shower_4.jpg",
+      "label": "labels/train/fullbody_shower_4.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_40.jpg",
+      "label": "labels/val/fullbody_shower_40.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_shower_41.jpg",
+      "label": "labels/val/fullbody_shower_41.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_shower_42.jpg",
+      "label": "labels/val/fullbody_shower_42.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_shower_43.jpg",
+      "label": "labels/val/fullbody_shower_43.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_shower_44.jpg",
+      "label": "labels/val/fullbody_shower_44.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_shower_45.jpg",
+      "label": "labels/val/fullbody_shower_45.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_shower_46.jpg",
+      "label": "labels/val/fullbody_shower_46.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_shower_47.jpg",
+      "label": "labels/val/fullbody_shower_47.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_shower_48.jpg",
+      "label": "labels/val/fullbody_shower_48.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_shower_49.jpg",
+      "label": "labels/val/fullbody_shower_49.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_shower_5.jpg",
+      "label": "labels/train/fullbody_shower_5.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_50.jpg",
+      "label": "labels/val/fullbody_shower_50.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_shower_6.jpg",
+      "label": "labels/train/fullbody_shower_6.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_7.jpg",
+      "label": "labels/train/fullbody_shower_7.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_8.jpg",
+      "label": "labels/train/fullbody_shower_8.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_shower_9.jpg",
+      "label": "labels/train/fullbody_shower_9.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_1.jpg",
+      "label": "labels/train/fullbody_topless_1.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_10.jpg",
+      "label": "labels/train/fullbody_topless_10.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_11.jpg",
+      "label": "labels/train/fullbody_topless_11.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_12.jpg",
+      "label": "labels/train/fullbody_topless_12.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_13.jpg",
+      "label": "labels/train/fullbody_topless_13.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_14.jpg",
+      "label": "labels/train/fullbody_topless_14.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_15.jpg",
+      "label": "labels/train/fullbody_topless_15.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_16.jpg",
+      "label": "labels/train/fullbody_topless_16.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_17.jpg",
+      "label": "labels/train/fullbody_topless_17.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_18.jpg",
+      "label": "labels/train/fullbody_topless_18.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_19.jpg",
+      "label": "labels/train/fullbody_topless_19.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_2.jpg",
+      "label": "labels/train/fullbody_topless_2.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_20.jpg",
+      "label": "labels/train/fullbody_topless_20.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_21.jpg",
+      "label": "labels/train/fullbody_topless_21.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_22.jpg",
+      "label": "labels/train/fullbody_topless_22.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_23.jpg",
+      "label": "labels/train/fullbody_topless_23.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_24.jpg",
+      "label": "labels/train/fullbody_topless_24.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_25.jpg",
+      "label": "labels/train/fullbody_topless_25.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_26.jpg",
+      "label": "labels/train/fullbody_topless_26.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_27.jpg",
+      "label": "labels/train/fullbody_topless_27.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_28.jpg",
+      "label": "labels/train/fullbody_topless_28.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_29.jpg",
+      "label": "labels/train/fullbody_topless_29.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_3.jpg",
+      "label": "labels/train/fullbody_topless_3.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_30.jpg",
+      "label": "labels/train/fullbody_topless_30.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_31.jpg",
+      "label": "labels/val/fullbody_topless_31.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_topless_32.jpg",
+      "label": "labels/val/fullbody_topless_32.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_topless_33.jpg",
+      "label": "labels/val/fullbody_topless_33.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_topless_34.jpg",
+      "label": "labels/val/fullbody_topless_34.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_topless_35.jpg",
+      "label": "labels/val/fullbody_topless_35.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_topless_36.jpg",
+      "label": "labels/val/fullbody_topless_36.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_topless_37.jpg",
+      "label": "labels/val/fullbody_topless_37.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_topless_38.jpg",
+      "label": "labels/val/fullbody_topless_38.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_topless_39.jpg",
+      "label": "labels/val/fullbody_topless_39.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_topless_4.jpg",
+      "label": "labels/train/fullbody_topless_4.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_40.jpg",
+      "label": "labels/val/fullbody_topless_40.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_topless_41.jpg",
+      "label": "labels/val/fullbody_topless_41.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_topless_42.jpg",
+      "label": "labels/val/fullbody_topless_42.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_topless_43.jpg",
+      "label": "labels/val/fullbody_topless_43.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_topless_44.jpg",
+      "label": "labels/val/fullbody_topless_44.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_topless_45.jpg",
+      "label": "labels/val/fullbody_topless_45.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_topless_46.jpg",
+      "label": "labels/val/fullbody_topless_46.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_topless_47.jpg",
+      "label": "labels/val/fullbody_topless_47.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_topless_48.jpg",
+      "label": "labels/val/fullbody_topless_48.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_topless_49.jpg",
+      "label": "labels/val/fullbody_topless_49.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_topless_5.jpg",
+      "label": "labels/train/fullbody_topless_5.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_50.jpg",
+      "label": "labels/val/fullbody_topless_50.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_topless_6.jpg",
+      "label": "labels/train/fullbody_topless_6.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_7.jpg",
+      "label": "labels/train/fullbody_topless_7.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_8.jpg",
+      "label": "labels/train/fullbody_topless_8.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_topless_9.jpg",
+      "label": "labels/train/fullbody_topless_9.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_1.jpg",
+      "label": "labels/train/fullbody_uniform_1.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_10.jpg",
+      "label": "labels/train/fullbody_uniform_10.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_11.jpg",
+      "label": "labels/train/fullbody_uniform_11.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_12.jpg",
+      "label": "labels/train/fullbody_uniform_12.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_13.jpg",
+      "label": "labels/train/fullbody_uniform_13.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_14.jpg",
+      "label": "labels/train/fullbody_uniform_14.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_15.jpg",
+      "label": "labels/train/fullbody_uniform_15.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_17.jpg",
+      "label": "labels/train/fullbody_uniform_17.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_18.jpg",
+      "label": "labels/train/fullbody_uniform_18.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_19.jpg",
+      "label": "labels/train/fullbody_uniform_19.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_2.jpg",
+      "label": "labels/train/fullbody_uniform_2.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_20.jpg",
+      "label": "labels/train/fullbody_uniform_20.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_21.jpg",
+      "label": "labels/train/fullbody_uniform_21.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_22.jpg",
+      "label": "labels/train/fullbody_uniform_22.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_23.jpg",
+      "label": "labels/train/fullbody_uniform_23.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_24.jpg",
+      "label": "labels/train/fullbody_uniform_24.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_25.jpg",
+      "label": "labels/train/fullbody_uniform_25.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_26.jpg",
+      "label": "labels/train/fullbody_uniform_26.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_27.jpg",
+      "label": "labels/train/fullbody_uniform_27.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_28.jpg",
+      "label": "labels/train/fullbody_uniform_28.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_29.jpg",
+      "label": "labels/train/fullbody_uniform_29.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_3.jpg",
+      "label": "labels/train/fullbody_uniform_3.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_30.jpg",
+      "label": "labels/train/fullbody_uniform_30.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_31.jpg",
+      "label": "labels/val/fullbody_uniform_31.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_uniform_32.jpg",
+      "label": "labels/val/fullbody_uniform_32.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_uniform_33.jpg",
+      "label": "labels/val/fullbody_uniform_33.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_uniform_34.jpg",
+      "label": "labels/val/fullbody_uniform_34.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_uniform_35.jpg",
+      "label": "labels/val/fullbody_uniform_35.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_uniform_36.jpg",
+      "label": "labels/val/fullbody_uniform_36.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_uniform_37.jpg",
+      "label": "labels/val/fullbody_uniform_37.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_uniform_38.jpg",
+      "label": "labels/val/fullbody_uniform_38.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_uniform_39.jpg",
+      "label": "labels/val/fullbody_uniform_39.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_uniform_4.jpg",
+      "label": "labels/train/fullbody_uniform_4.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_40.jpg",
+      "label": "labels/val/fullbody_uniform_40.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_uniform_41.jpg",
+      "label": "labels/val/fullbody_uniform_41.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_uniform_42.jpg",
+      "label": "labels/val/fullbody_uniform_42.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_uniform_43.jpg",
+      "label": "labels/val/fullbody_uniform_43.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_uniform_44.jpg",
+      "label": "labels/val/fullbody_uniform_44.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_uniform_45.jpg",
+      "label": "labels/val/fullbody_uniform_45.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_uniform_46.jpg",
+      "label": "labels/val/fullbody_uniform_46.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_uniform_47.jpg",
+      "label": "labels/val/fullbody_uniform_47.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_uniform_48.jpg",
+      "label": "labels/val/fullbody_uniform_48.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_uniform_49.jpg",
+      "label": "labels/val/fullbody_uniform_49.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_uniform_5.jpg",
+      "label": "labels/train/fullbody_uniform_5.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_50.jpg",
+      "label": "labels/val/fullbody_uniform_50.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_uniform_6.jpg",
+      "label": "labels/train/fullbody_uniform_6.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_7.jpg",
+      "label": "labels/train/fullbody_uniform_7.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_8.jpg",
+      "label": "labels/train/fullbody_uniform_8.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_uniform_9.jpg",
+      "label": "labels/train/fullbody_uniform_9.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_1.jpg",
+      "label": "labels/train/fullbody_work_1.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_10.jpg",
+      "label": "labels/train/fullbody_work_10.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_11.jpg",
+      "label": "labels/train/fullbody_work_11.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_12.jpg",
+      "label": "labels/train/fullbody_work_12.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_13.jpg",
+      "label": "labels/train/fullbody_work_13.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_14.jpg",
+      "label": "labels/train/fullbody_work_14.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_15.jpg",
+      "label": "labels/train/fullbody_work_15.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_16.jpg",
+      "label": "labels/train/fullbody_work_16.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_17.jpg",
+      "label": "labels/train/fullbody_work_17.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_18.jpg",
+      "label": "labels/train/fullbody_work_18.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_19.jpg",
+      "label": "labels/train/fullbody_work_19.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_2.jpg",
+      "label": "labels/train/fullbody_work_2.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_20.jpg",
+      "label": "labels/train/fullbody_work_20.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_21.jpg",
+      "label": "labels/train/fullbody_work_21.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_22.jpg",
+      "label": "labels/train/fullbody_work_22.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_23.jpg",
+      "label": "labels/train/fullbody_work_23.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_24.jpg",
+      "label": "labels/train/fullbody_work_24.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_25.jpg",
+      "label": "labels/train/fullbody_work_25.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_26.jpg",
+      "label": "labels/train/fullbody_work_26.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_27.jpg",
+      "label": "labels/train/fullbody_work_27.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_28.jpg",
+      "label": "labels/train/fullbody_work_28.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_29.jpg",
+      "label": "labels/train/fullbody_work_29.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_3.jpg",
+      "label": "labels/train/fullbody_work_3.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_30.jpg",
+      "label": "labels/train/fullbody_work_30.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_31.jpg",
+      "label": "labels/val/fullbody_work_31.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_work_32.jpg",
+      "label": "labels/val/fullbody_work_32.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_work_33.jpg",
+      "label": "labels/val/fullbody_work_33.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_work_35.jpg",
+      "label": "labels/val/fullbody_work_35.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_work_36.jpg",
+      "label": "labels/val/fullbody_work_36.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_work_37.jpg",
+      "label": "labels/val/fullbody_work_37.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_work_38.jpg",
+      "label": "labels/val/fullbody_work_38.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_work_39.jpg",
+      "label": "labels/val/fullbody_work_39.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_work_4.jpg",
+      "label": "labels/train/fullbody_work_4.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_40.jpg",
+      "label": "labels/val/fullbody_work_40.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_work_41.jpg",
+      "label": "labels/val/fullbody_work_41.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_work_42.jpg",
+      "label": "labels/val/fullbody_work_42.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_work_43.jpg",
+      "label": "labels/val/fullbody_work_43.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_work_44.jpg",
+      "label": "labels/val/fullbody_work_44.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_work_45.jpg",
+      "label": "labels/val/fullbody_work_45.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_work_46.jpg",
+      "label": "labels/val/fullbody_work_46.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_work_47.jpg",
+      "label": "labels/val/fullbody_work_47.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_work_48.jpg",
+      "label": "labels/val/fullbody_work_48.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_work_49.jpg",
+      "label": "labels/val/fullbody_work_49.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_work_5.jpg",
+      "label": "labels/train/fullbody_work_5.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_50.jpg",
+      "label": "labels/val/fullbody_work_50.txt",
+      "same_split_directory": false
+    },
+    {
+      "image": "images/train/fullbody_work_6.jpg",
+      "label": "labels/train/fullbody_work_6.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_7.jpg",
+      "label": "labels/train/fullbody_work_7.txt",
+      "same_split_directory": true
+    },
+    {
+      "image": "images/train/fullbody_work_8.jpg",
+      "label": "labels/train/fullbody_work_8.txt",
+      "same_split_directory": true
+    }
+  ],
+  "arithmetic": {
+    "images": 684,
+    "label_files": 653,
+    "paired_empty_plus_nonempty": 653,
+    "image_reconciliation_matches": true,
+    "label_reconciliation_matches": true
+  },
+  "report_path": "F:\\My Tools\\New folder\\NewAssetApp\\TrainingDatasetStudio\\annotation_workspaces\\yolo_detector_v1_manual\\metadata\\historical_inventory_audit.json"
+}

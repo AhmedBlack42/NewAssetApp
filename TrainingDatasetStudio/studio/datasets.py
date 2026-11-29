@@ -12,8 +12,10 @@ from pathlib import Path
 
 from PIL import Image
 
+from .archive import COLAB_RAR_MIN_BYTES
 from .importer import (
     _approved_yolo_registry,
+    _normalize_body_images_target_mask,
     _registry_class,
     _valid_body_images_target_mask,
     sha256_file,
@@ -125,6 +127,7 @@ class DatasetService:
                 + where,
                 args,
             ).fetchall()
+        group_keys_by_record = self._split_group_keys([dict(row) for row in rows])
 
         def status_for(source_count: int, split_counts: dict[str, int]) -> str:
             split_ready = (
@@ -147,9 +150,9 @@ class DatasetService:
         def split_counts(source_rows: list[dict]) -> dict:
             return {
                 split: len({
-                    str(row["source_sha256"])
+                    group_keys_by_record[int(row["id"])]
                     for row in source_rows
-                    if row["split"] == split and row["source_sha256"]
+                    if row["split"] == split
                 })
                 for split in SPLITS
             }
@@ -193,9 +196,8 @@ class DatasetService:
                         continue
                     eligible.append(dict(row))
                 source_groups = {
-                    str(row["source_sha256"])
+                    group_keys_by_record[int(row["id"])]
                     for row in eligible
-                    if row["source_sha256"]
                 }
                 split_source_counts = split_counts(eligible)
                 crop_hashes = {
@@ -241,6 +243,7 @@ class DatasetService:
                                or annotation.get("body_images_target_mask")
                                or structured.get("body_images_target_mask")
                                or {})
+                target_mask = _normalize_body_images_target_mask(target_mask)
                 state = target_mask.get(target_key) if isinstance(target_mask, dict) else None
                 if not isinstance(state, dict) or set(("target", "evaluated")) - set(state):
                     pending += 1
@@ -272,7 +275,7 @@ class DatasetService:
                     continue
                 selected.append(dict(row))
             source_groups = {
-                str(row["source_sha256"]) for row in selected if row["source_sha256"]
+                group_keys_by_record[int(row["id"])] for row in selected
             }
             split_source_counts = split_counts(selected)
             crop_hashes = {
@@ -324,45 +327,104 @@ class DatasetService:
         """Report exact-version eligibility, integrity and minimum group coverage."""
         with self.store.connect() as db:
             version = db.execute(
-                """SELECT dv.finalized,dv.ratios_json,d.task,d.model_id,d.registry_id,
-                          d.registry_version
+                """SELECT dv.finalized,dv.ratios_json,dv.snapshot_json,d.task,d.model_id,
+                          d.registry_id,d.registry_version
                    FROM dataset_versions dv JOIN datasets d ON d.id=dv.dataset_id
                    WHERE dv.id=?""", (int(version_id),)
             ).fetchone()
         if not version:
             raise DatasetError("Dataset version does not exist.")
         rows = self.store.version_rows(version_id)
+        try:
+            snapshot = json.loads(version["snapshot_json"] or "{}")
+        except (json.JSONDecodeError, TypeError):
+            snapshot = {}
+        policy = snapshot.get("effective_split_policy") if isinstance(snapshot, dict) else None
+        membership_aware = (
+            isinstance(policy, dict)
+            and policy.get("kind") == "source_sha256_and_verified_photoshoot_memberships"
+        )
+        group_keys_by_record = self._split_group_keys(
+            rows, use_verified_memberships=membership_aware)
         included = [row for row in rows if row["included"]]
-        eligible = [row for row in included
-                    if row["status"] == "accepted" and row["human_confirmed"]
-                    and row["training_eligible"]]
+        eligible = []
+        for row in included:
+            if (row["status"] != "accepted" or not row["human_confirmed"]
+                    or not row["training_eligible"]):
+                continue
+            if version["task"] == "body_images_classification":
+                annotation = row["annotation_snapshot"]
+                structured = (annotation.get("labels") or {}).get("structured") or {}
+                mask = (annotation.get("body_images_target_mask")
+                        or structured.get("body_images_target_mask"))
+                mask = _normalize_body_images_target_mask(mask)
+                if not _valid_body_images_target_mask(mask, require_evaluated=True):
+                    continue
+            eligible.append(row)
         split_group_sets = {split: set() for split in SPLITS}
         source_splits: dict[str, set[str]] = {}
+        source_hash_splits: dict[str, set[str]] = {}
         target_counts: dict[str, int] = {}
         body_target_counts = {
             target: {"positive": 0, "negative": 0, "pending": 0}
             for target in ("cum", "accessory")
         }
+        body_completion_counts = {
+            "fully_evaluated": 0,
+            "partial": 0,
+            "pending": 0,
+            "invalid": 0,
+        }
+        if version["task"] == "body_images_classification":
+            for row in rows:
+                annotation = row["annotation_snapshot"]
+                structured = (annotation.get("labels") or {}).get("structured") or {}
+                mask = (annotation.get("body_images_target_mask")
+                        or structured.get("body_images_target_mask"))
+                mask = _normalize_body_images_target_mask(mask)
+                if not isinstance(mask, dict):
+                    body_completion_counts["invalid"] += 1
+                    continue
+                states = [mask.get(target) for target in ("cum", "accessory")]
+                malformed = any(
+                    not isinstance(state, dict)
+                    or set(("target", "evaluated")) - set(state)
+                    or state.get("evaluated") not in {True, False}
+                    or (state.get("evaluated") is True
+                        and state.get("target") not in {True, False})
+                    or (state.get("evaluated") is not True
+                        and state.get("target") is not None)
+                    for state in states
+                )
+                if malformed:
+                    body_completion_counts["invalid"] += 1
+                    continue
+                for target, state in zip(("cum", "accessory"), states):
+                    if state["evaluated"] is not True:
+                        outcome = "pending"
+                    elif state["target"] is True:
+                        outcome = "positive"
+                    else:
+                        outcome = "negative"
+                    body_target_counts[target][outcome] += 1
+                if all(state["evaluated"] is True for state in states):
+                    body_completion_counts["fully_evaluated"] += 1
+                elif any(state["evaluated"] is True for state in states):
+                    body_completion_counts["partial"] += 1
+                else:
+                    body_completion_counts["pending"] += 1
         invalid_media = []
         for row in eligible:
             source_hash = str(row["source_sha256"] or "")
             split = row["split"]
-            if source_hash and split in split_group_sets:
-                split_group_sets[split].add(source_hash)
-                source_splits.setdefault(source_hash, set()).add(split)
+            if split in split_group_sets:
+                group_key = group_keys_by_record[int(row["record_id"])]
+                split_group_sets[split].add(group_key)
+                source_splits.setdefault(group_key, set()).add(split)
+                if source_hash:
+                    source_hash_splits.setdefault(source_hash, set()).add(split)
             label = str(row["class_label"] or "")
             target_counts[label] = target_counts.get(label, 0) + 1
-            if version["task"] == "body_images_classification":
-                annotation = row["annotation_snapshot"]
-                structured = (annotation.get("labels") or {}).get("structured") or {}
-                mask = (annotation.get("body_images_target_mask")
-                        or structured.get("body_images_target_mask") or {})
-                for target in ("cum", "accessory"):
-                    state = mask.get(target) if isinstance(mask, dict) else None
-                    outcome = ("pending" if not isinstance(state, dict)
-                               or state.get("evaluated") is not True else
-                               "positive" if state.get("target") is True else "negative")
-                    body_target_counts[target][outcome] += 1
             media_path = Path(row["media_path"]) if row["media_path"] else None
             original = row.get("original_json") or {}
             if isinstance(original, str):
@@ -382,9 +444,22 @@ class DatasetService:
             except (OSError, ValueError):
                 invalid_media.append(str(row["record_id"]))
         split_groups = {split: len(groups) for split, groups in split_group_sets.items()}
-        minimums = {"train": 70, "validation": 15, "test": 15}
+        persisted_minimums = (
+            policy.get("minimum_split_source_groups")
+            if isinstance(policy, dict) else None
+        )
+        if (not isinstance(persisted_minimums, dict)
+                or set(persisted_minimums) != set(SPLITS)):
+            persisted_ratios = json.loads(version["ratios_json"])
+            persisted_minimums = self._minimum_split_groups(persisted_ratios)
+        minimums = {
+            split: int(persisted_minimums.get(split, 0))
+            for split in SPLITS
+        }
         unique_groups = len(set().union(*split_group_sets.values()))
-        leakage = sorted(source for source, splits in source_splits.items() if len(splits) > 1)
+        leakage = sorted(group for group, splits in source_splits.items() if len(splits) > 1)
+        leakage_hashes = sorted(
+            source for source, splits in source_hash_splits.items() if len(splits) > 1)
         finalized = bool(version["finalized"])
         blockers = []
         if not finalized:
@@ -398,6 +473,19 @@ class DatasetService:
             blockers.append(f"source_group_split_leakage:{len(leakage)}")
         if invalid_media:
             blockers.append(f"missing_or_invalid_media:{len(invalid_media)}")
+        if version["task"] == "body_images_classification":
+            if body_completion_counts["partial"]:
+                blockers.append(
+                    f"body_images_partial_targets:{body_completion_counts['partial']}"
+                )
+            if body_completion_counts["pending"]:
+                blockers.append(
+                    f"body_images_pending_targets:{body_completion_counts['pending']}"
+                )
+            if body_completion_counts["invalid"]:
+                blockers.append(
+                    f"body_images_invalid_targets:{body_completion_counts['invalid']}"
+                )
         return {
             "version_id": int(version_id),
             "task": version["task"],
@@ -423,11 +511,20 @@ class DatasetService:
             "body_images_target_distribution": (
                 body_target_counts if version["task"] == "body_images_classification" else None
             ),
+            "body_images_completion": (
+                body_completion_counts if version["task"] == "body_images_classification" else None
+            ),
+            "effective_split_policy": policy,
+            "split_percentages": {
+                split: float(json.loads(version["ratios_json"]).get(split, 0.0))
+                for split in SPLITS
+            },
             "duplicate_records": sum(
                 row["reason"] == "duplicate_task_content_identity" for row in rows
             ),
             "invalid_media_record_ids": invalid_media,
-            "split_leakage_source_hashes": leakage,
+            "split_leakage_source_hashes": leakage_hashes,
+            "split_leakage_source_groups": leakage,
             "validated": finalized,
             "finalized": finalized,
             "ready_for_training": not blockers,
@@ -443,6 +540,7 @@ class DatasetService:
                        split_overrides: dict[int, str] | None = None) -> int:
         ratios = ratios or {"train": .7, "validation": .15, "test": .15}
         self._validate_ratios(ratios)
+        minimum_split_groups = self._minimum_split_groups(ratios)
         exclusions = {int(key): str(value).strip() for key, value in (exclusions or {}).items()}
         if any(not reason for reason in exclusions.values()):
             raise DatasetError("Every explicit exclusion needs a reason.")
@@ -475,16 +573,24 @@ class DatasetService:
                     raise DatasetError(f"Record {record_id} is not human-confirmed and training eligible.")
                 if not row["media_path"] or not row["source_sha256"]:
                     raise DatasetError(f"Record {record_id} has no verified source media.")
-            all_sources = {record_id: row["source_sha256"] for record_id, row in id_map.items()}
-            split_map = self._assign_splits(all_sources, seed, ratios)
+            group_keys = self._split_group_keys(
+                [dict(row) for row in id_map.values()])
+            split_map = self._assign_splits(group_keys, seed, ratios)
             for record_id, split in (split_overrides or {}).items():
                 if int(record_id) not in included or split not in SPLITS:
                     raise DatasetError("Split overrides must target included records and a valid split.")
                 split_map[int(record_id)] = split
-            self._assert_source_grouping(included, all_sources, split_map)
+            self._assert_source_grouping(included, group_keys, split_map)
             snapshot = {"task": dataset["task"], "registry_id": dataset["registry_id"],
                         "registry_version": dataset["registry_version"], "seed": int(seed),
                         "ratios": ratios, "source_grouped": True,
+                        "effective_split_policy": {
+                            "kind": "source_sha256_and_verified_photoshoot_memberships",
+                            "verified_membership_source": "newassetapp.photoshoot_memberships",
+                            "ratios": dict(ratios),
+                            "minimum_split_source_groups": minimum_split_groups,
+                            "minimum_total_source_groups": 100,
+                        },
                         "training_bundle_id": dataset["training_bundle_id"],
                         "model_id": dataset["model_id"]}
             cur = db.execute("""INSERT INTO dataset_versions(dataset_id,version_number,seed,ratios_json,
@@ -509,6 +615,111 @@ class DatasetService:
         values = [float(ratios[key]) for key in SPLITS]
         if any(value < 0 or value > 1 for value in values) or abs(sum(values) - 1.0) > 1e-8:
             raise DatasetError("Split ratios must be between zero and one and sum to 1.0.")
+
+    @staticmethod
+    def _minimum_split_groups(ratios: dict[str, float]) -> dict[str, int]:
+        """Allocate the 100-group readiness baseline proportionally and deterministically."""
+        exact = {split: 100.0 * float(ratios[split]) for split in SPLITS}
+        minimums = {split: int(exact[split]) for split in SPLITS}
+        remainder = 100 - sum(minimums.values())
+        for split in sorted(
+            SPLITS,
+            key=lambda key: (-(exact[key] - minimums[key]), SPLITS.index(key)),
+        )[:remainder]:
+            minimums[split] += 1
+        active = [split for split in SPLITS if float(ratios[split]) > 0]
+        for split in SPLITS:
+            if split not in active:
+                minimums[split] = 0
+        return minimums
+
+    @staticmethod
+    def _split_group_keys(records: list[dict], *,
+                          use_verified_memberships: bool = True) -> dict[int, str]:
+        parents: dict[tuple[str, ...], tuple[str, ...]] = {}
+
+        def find(token: tuple[str, ...]) -> tuple[str, ...]:
+            parent = parents.setdefault(token, token)
+            if parent != token:
+                parents[token] = find(parent)
+            return parents[token]
+
+        def union(left: tuple[str, ...], right: tuple[str, ...]) -> None:
+            left_root, right_root = find(left), find(right)
+            if left_root != right_root:
+                first, second = sorted((left_root, right_root))
+                parents[second] = first
+
+        tokens_by_record: dict[int, set[tuple[str, ...]]] = {}
+        for row in records:
+            record_id = int(row.get("record_id", row.get("id")))
+            source_sha = str(row.get("source_sha256") or "").strip().casefold()
+            tokens = {
+                ("source_sha256", source_sha)
+                if source_sha else ("record_id", str(record_id))
+            }
+            if use_verified_memberships:
+                original = row.get("original_json") or {}
+                if isinstance(original, str):
+                    try:
+                        original = json.loads(original or "{}")
+                    except json.JSONDecodeError as error:
+                        raise DatasetError(
+                            f"Record {record_id} has invalid source-group provenance JSON."
+                        ) from error
+                if not isinstance(original, dict):
+                    raise DatasetError(
+                        f"Record {record_id} has malformed source-group provenance."
+                    )
+                provenance = original.get("provenance") if isinstance(original, dict) else None
+                membership = (
+                    provenance.get("source_group_membership")
+                    if isinstance(provenance, dict) else None
+                )
+                if membership is not None:
+                    if not isinstance(membership, dict):
+                        raise DatasetError(
+                            f"Record {record_id} has malformed source-group membership metadata."
+                        )
+                    if (type(membership.get("schema_version")) is not int
+                            or membership.get("schema_version") != 1
+                            or membership.get("source") != "newassetapp.photoshoot_memberships"
+                            or membership.get("status") not in {"verified", "unknown"}):
+                        raise DatasetError(
+                            f"Record {record_id} has unsupported source-group membership metadata."
+                        )
+                    groups = membership.get("groups")
+                    if not isinstance(groups, list):
+                        raise DatasetError(
+                            f"Record {record_id} has invalid photoshoot group metadata."
+                        )
+                    group_ids = []
+                    for group in groups:
+                        group_id = group.get("group_id") if isinstance(group, dict) else None
+                        if not isinstance(group_id, str) or not group_id.strip():
+                            raise DatasetError(
+                                f"Record {record_id} has an invalid photoshoot group ID."
+                            )
+                        group_ids.append(group_id.strip())
+                    if membership["status"] == "verified":
+                        project_id = str(row.get("source_project_id") or "").strip().casefold()
+                        if not project_id or not isinstance(groups, list) or not groups:
+                            raise DatasetError(
+                                f"Record {record_id} has incomplete verified photoshoot provenance."
+                            )
+                        for group_id in group_ids:
+                            tokens.add(("photoshoot_group", project_id, group_id))
+            tokens_by_record[record_id] = tokens
+            ordered_tokens = sorted(tokens)
+            for token in ordered_tokens[1:]:
+                union(ordered_tokens[0], token)
+
+        result = {}
+        for record_id, tokens in tokens_by_record.items():
+            root = find(min(tokens))
+            identity = json.dumps(root, ensure_ascii=False, separators=(",", ":"))
+            result[record_id] = hashlib.sha256(identity.encode("utf-8")).hexdigest()
+        return result
 
     @staticmethod
     def _assign_splits(source_by_record: dict[int, str], seed: int,
@@ -552,7 +763,7 @@ class DatasetService:
             source = str(sources[record_id])
             split = splits[record_id]
             if source in owners and owners[source] != split:
-                raise DatasetError(f"Source image {source} would leak across dataset splits.")
+                raise DatasetError(f"Source group {source} would leak across dataset splits.")
             owners[source] = split
 
     def set_record_inclusion(self, version_id: int, record_id: int, included: bool,
@@ -563,10 +774,28 @@ class DatasetService:
             version = db.execute("SELECT finalized FROM dataset_versions WHERE id=?", (int(version_id),)).fetchone()
             if not version or version["finalized"]:
                 raise DatasetError("Finalized dataset versions are immutable.")
-            row = db.execute("SELECT source_sha256 FROM records WHERE id=?", (int(record_id),)).fetchone()
-            if not row:
-                raise DatasetError("Record does not exist.")
-            split = "train" if included else None
+            rows = db.execute(
+                """SELECT dvr.record_id,dvr.included,dvr.split,r.source_sha256,
+                          r.original_json,r.source_project_id
+                   FROM dataset_version_records dvr JOIN records r ON r.id=dvr.record_id
+                   WHERE dvr.version_id=?""", (int(version_id),)
+            ).fetchall()
+            records = [dict(row) for row in rows]
+            group_keys = self._split_group_keys(records)
+            if int(record_id) not in group_keys:
+                raise DatasetError("Record does not belong to this dataset version.")
+            split = None
+            if included:
+                group_key = group_keys[int(record_id)]
+                peer_splits = {
+                    row["split"] for row in records
+                    if group_keys[int(row["record_id"])] == group_key
+                    and int(row["record_id"]) != int(record_id)
+                    and row["included"] and row["split"] in SPLITS
+                }
+                if len(peer_splits) > 1:
+                    raise DatasetError("Photoshoot/source group already spans dataset splits.")
+                split = next(iter(peer_splits), "train")
             db.execute("""UPDATE dataset_version_records SET included=?,split=?,exclusion_reason=?
                          WHERE version_id=? AND record_id=?""",
                        (int(included), split, None if included else exclusion_reason.strip(),
@@ -579,17 +808,26 @@ class DatasetService:
             version = db.execute("SELECT finalized FROM dataset_versions WHERE id=?", (int(version_id),)).fetchone()
             if not version or version["finalized"]:
                 raise DatasetError("Finalized dataset versions are immutable.")
-            db.execute("UPDATE dataset_version_records SET split=? WHERE version_id=? AND record_id=? AND included=1",
-                       (split, int(version_id), int(record_id)))
-            rows = db.execute("""SELECT dvr.record_id,r.source_sha256,dvr.split FROM dataset_version_records dvr
-                             JOIN records r ON r.id=dvr.record_id WHERE dvr.version_id=? AND dvr.included=1""",
-                              (int(version_id),)).fetchall()
-            sources: dict[str, set[str]] = {}
-            for row in rows:
-                sources.setdefault(row["source_sha256"], set()).add(row["split"])
-            conflict = next((source for source, groups in sources.items() if len(groups) > 1), None)
-            if conflict:
-                raise DatasetError(f"Source image {conflict} must stay in one split.")
+            rows = db.execute(
+                """SELECT dvr.record_id,dvr.split,r.source_sha256,r.original_json,r.source_project_id
+                   FROM dataset_version_records dvr JOIN records r ON r.id=dvr.record_id
+                   WHERE dvr.version_id=? AND dvr.included=1""", (int(version_id),)
+            ).fetchall()
+            records = [dict(row) for row in rows]
+            group_keys = self._split_group_keys(records)
+            if int(record_id) not in group_keys:
+                raise DatasetError("Record does not belong to this dataset version.")
+            group_key = group_keys[int(record_id)]
+            existing_splits = {
+                row["split"] for row in records
+                if group_keys[int(row["record_id"])] == group_key
+                and int(row["record_id"]) != int(record_id)
+            }
+            if existing_splits and existing_splits != {split}:
+                raise DatasetError("Photoshoot/source group must stay in one dataset split.")
+            db.execute(
+                "UPDATE dataset_version_records SET split=? WHERE version_id=? AND record_id=? AND included=1",
+                (split, int(version_id), int(record_id)))
 
     def finalize(self, version_id: int) -> dict:
         with self.store.connect() as db:
@@ -874,8 +1112,8 @@ class DatasetService:
                 "registry_id": version["registry_id"],
                 "registry_version": version["registry_version"],
                 "registry_sha256": registry["sha256"],
-                "rar_minimum_bytes": 4_000_000_000,
-                "rar_status": "blocked_until_valid_rar_writer_and_4gb_archive",
+                "rar_minimum_bytes": COLAB_RAR_MIN_BYTES,
+                "rar_status": "staged_directory_only",
                 "training_entry": "run_training.py",
                 "results_root": "training_results",
                 "files": package_files,
@@ -1045,6 +1283,8 @@ class DatasetService:
                                     head: int(versions[head]["id"]) for head in HEADS},
                                 "registry_sha256": registry["sha256"],
                                 "validation": validation,
+                                "rar_minimum_bytes": COLAB_RAR_MIN_BYTES,
+                                "rar_status": "staged_directory_only",
                                 "files": {path.relative_to(staging).as_posix():
                                           {"sha256": sha256_file(path), "bytes": path.stat().st_size}
                                           for path in sorted(staging.rglob("*")) if path.is_file()}}

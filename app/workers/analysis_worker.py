@@ -11,12 +11,14 @@ class AnalysisWorker(QThread):
     completed = Signal(dict)
     failed = Signal(str)
 
-    def __init__(self, database_path, folder=None, clothing_checkpoint=None, clothing_class_map=None):
+    def __init__(self, database_path, folder=None, clothing_checkpoint=None,
+                 clothing_class_map=None, yolo_checkpoint=None):
         super().__init__()
         self.database_path = database_path
         self.folder = folder
         self.clothing_checkpoint = clothing_checkpoint
         self.clothing_class_map = clothing_class_map
+        self.yolo_checkpoint = yolo_checkpoint
 
     def run(self):
         database = Database(self.database_path)
@@ -26,7 +28,8 @@ class AnalysisWorker(QThread):
                 self.completed.emit({"total": 0, "processed": 0, "errors": [],
                                      "status": "completed", "results": []})
                 return
-            analyzer = ImageAssetAnalyzer(cnn_path=self.clothing_checkpoint,
+            analyzer = ImageAssetAnalyzer(yolo_path=self.yolo_checkpoint,
+                                          cnn_path=self.clothing_checkpoint,
                                           class_map_path=self.clothing_class_map)
             results, errors = [], []
             total = len(pending)

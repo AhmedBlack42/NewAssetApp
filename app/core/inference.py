@@ -9,6 +9,7 @@ from PIL import Image
 from app.core.database import Database
 from app.core.proposals import YOLO_CLOTHING_REGION_CLASSES, active_yolo_class_ids
 from app.core.yolo_registry import approved_yolo_classes
+from app.core.yolo_model import load_inference_yolo
 from app.core.classification_eligibility import eligible_shared_heads
 
 
@@ -50,7 +51,7 @@ def eligible_shared_heads_for_detection(database: Database, detection: dict,
 class ImageAssetAnalyzer:
     """YOLO plus the 12-class Clothing CNN when its reviewed checkpoint is installed."""
 
-    def __init__(self, *, yolo_path: Path = YOLO_CHECKPOINT,
+    def __init__(self, *, yolo_path: Path | str | None = None,
                  cnn_path: Path = CLOTHING_CHECKPOINT, class_map_path: Path = CLOTHING_CLASS_MAP,
                  yolo_confidence: float = 0.25, cnn_confidence: float = 0.77):
         import torch
@@ -62,19 +63,15 @@ class ImageAssetAnalyzer:
         self.yolo_confidence = float(yolo_confidence)
         self.cnn_confidence = float(cnn_confidence)
         self.device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
-        yolo_path = self._resolve_path(yolo_path, YOLO_CHECKPOINT)
         cnn_path = self._resolve_path(cnn_path, CLOTHING_CHECKPOINT)
         class_map_path = self._resolve_path(class_map_path, CLOTHING_CLASS_MAP)
-        expected_names = approved_yolo_classes()
-        self.yolo = YOLO(str(yolo_path))
-        raw_names = self.yolo.names
-        names = {int(key): str(value) for key, value in raw_names.items()} if isinstance(raw_names, dict) else dict(enumerate(raw_names))
-        if names != expected_names:
-            raise ValueError(
-                "YOLO checkpoint class IDs/names do not match the approved Studio registry; "
-                "the checkpoint is historical-only and cannot create active detections."
-            )
-        self.yolo_digest = file_sha256(yolo_path)
+        yolo_identity = load_inference_yolo(checkpoint_path=yolo_path, yolo_loader=YOLO)
+        self.yolo = yolo_identity["model"]
+        self.yolo_path = Path(yolo_identity["checkpoint_path"])
+        self.yolo_digest = yolo_identity["checkpoint_sha256"]
+        self.yolo_class_names = yolo_identity["class_names"]
+        self.yolo_mode = yolo_identity["mode"]
+        self.yolo_registry_comparison = yolo_identity.get("registry_comparison")
         self.class_map = json.loads(class_map_path.read_text(encoding="utf-8"))
         if sorted(self.class_map.values()) != list(range(len(self.class_map))) or len(self.class_map) != 12:
             raise ValueError("Clothing CNN map must be the verified contiguous 12-label mapping.")
@@ -122,8 +119,12 @@ class ImageAssetAnalyzer:
         source_path = Path(source_row["path"])
         if file_sha256(source_path) != source_row["content_sha256"]:
             raise ValueError("Source changed after indexing; rescan before analysis.")
-        results = self.yolo.predict(str(source_path), classes=list(active_inference_class_ids()),
-                                    conf=self.yolo_confidence, verbose=False, device=str(self.device))
+        prediction_options = {
+            "conf": self.yolo_confidence, "verbose": False, "device": str(self.device),
+        }
+        if self.yolo_mode == "ACTIVE_COMPATIBLE":
+            prediction_options["classes"] = list(active_inference_class_ids())
+        results = self.yolo.predict(str(source_path), **prediction_options)
         detections = 0
         proposals = 0
         shared_suggestions = []
@@ -136,15 +137,21 @@ class ImageAssetAnalyzer:
             for box in boxes:
                 class_id = int(box.cls.item())
                 class_name = str(result.names[class_id])
-                if expected_name := approved_yolo_classes().get(class_id):
-                    if class_name != expected_name:
-                        raise ValueError("YOLO inference returned a class name inconsistent with the approved registry.")
-                else:
-                    raise ValueError("YOLO inference returned a class ID outside the approved registry.")
+                expected_name = self.yolo_class_names.get(class_id)
+                if class_name != expected_name:
+                    taxonomy_name = ("legacy checkpoint" if self.yolo_mode == "LEGACY_SUGGESTION_ONLY"
+                                     else "approved registry")
+                    raise ValueError(
+                        f"YOLO inference returned a class ID/name inconsistent with its {taxonomy_name}."
+                    )
                 confidence = float(box.conf.item())
                 xyxy = [float(value) for value in box.xyxy[0].tolist()]
                 detection = database.record_yolo_detection(
-                    int(source_row["id"]), model_id="legacy_yolo", model_digest=self.yolo_digest,
+                    int(source_row["id"]),
+                    model_id=("legacy_yolo_suggestion_only"
+                              if self.yolo_mode == "LEGACY_SUGGESTION_ONLY"
+                              else "newassetapp_yolo_detector_v1"),
+                    model_digest=self.yolo_digest,
                     class_id=class_id, class_name=class_name, confidence=confidence, bbox_xyxy=xyxy)
                 detections += int(detection["status"] != "already_recorded")
                 proposals += int(detection.get("proposal_id") is not None)

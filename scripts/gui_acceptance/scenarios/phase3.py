@@ -108,9 +108,6 @@ def run(app, fixture, output_root: Path, resolutions, capture: bool = True):
             0,
         )
     window.normal_body_tag.setCurrentIndex(tag_index)
-    window.normal_body_cum.setCheckState(Qt.CheckState.Checked)
-    window.normal_body_accessory.setCheckState(Qt.CheckState.Unchecked)
-    window.normal_body_completed.setChecked(True)
     process_events(app)
     window._normal_category_choice_changed(record_draft=False)
     process_events(app)
@@ -129,13 +126,18 @@ def run(app, fixture, output_root: Path, resolutions, capture: bool = True):
     )
     if not reloaded or not reloaded.get("normal_confirmed"):
         raise AssertionError("Real Normal Processing button did not persist a confirmed state.")
-    if bool(reloaded.get("normal_body_images_cum_target")) is not True:
-        raise AssertionError(
-            f"Cum target did not persist as explicitly positive. "
-            f"status={window.status_label.currentMessage()!r} reloaded={reloaded}"
-        )
-    if bool(reloaded.get("normal_body_images_accessory_target")) is not False:
-        raise AssertionError("Accessory target did not persist as explicitly negative.")
+    examples = [
+        row for row in database.current_training_examples(
+            "unified_body_images_fullbody", task_head="body_images")
+        if int(row["proposal_id"]) == proposal_id
+    ]
+    if not examples:
+        raise AssertionError("The exported Cum classification did not derive a Body Images example.")
+    target_mask = json.loads(examples[0]["target_mask_json"])
+    if target_mask["cum"] != {"target": True, "evaluated": True}:
+        raise AssertionError(f"Cum did not derive the Cum-head positive target: {target_mask}")
+    if target_mask["accessory"] != {"target": None, "evaluated": False}:
+        raise AssertionError(f"Cum tags incorrectly derived an Accessory target: {target_mask}")
 
     window.normal_gallery.setCurrentRow(max(0, window.normal_gallery.currentRow() - 1))
     process_events(app)

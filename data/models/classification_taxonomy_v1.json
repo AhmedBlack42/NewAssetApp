@@ -1,19 +1,23 @@
 {
   "schema_version": 1,
   "registry_id": "newassetapp_structured_classification",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "filename_grammar": "main[,main2][-subtag[,subtag2]][sequence].webp",
   "filename_is_authority": false,
   "body_images": {
     "main_categories": ["face", "portrait", "tportrait", "boobs", "ass", "pussy", "legs"],
     "supported_main_subtag_pairs": {
-      "boobs": ["cum"],
-      "ass": ["creampie", "bb"]
+      "boobs": ["cum", "pasties", "nc"],
+      "ass": ["creampie", "bb", "bp"],
+      "pussy": ["pp", "pw", "pc"]
     },
-    "subtags": ["cum", "creampie", "bb", "slut", "conservative", "whore", "u_whore", "park"]
+    "subtags": ["cum", "creampie", "bb", "pasties", "nc", "pp", "pw", "pc", "bp",
+      "aroused", "edging", "slut", "conservative", "whore", "u_whore", "park"]
   },
   "fullbody": {
     "states": ["clothed", "topless", "bottomless"],
+    "sub_main_tags": ["topless", "bottomless", "bra", "panty"],
+    "sub_main_tag_compatibility": "every approved Fullbody main tag accepts every sub-main tag",
     "legacy_cnn_mapping_policy": "fullbody_legacy_state_candidates_v1",
     "main_categories_source": "data/tags/fullbody_tags.json",
     "subtags_source": "data/models/fullbody_classification_policy.json"
@@ -23,15 +27,14 @@
     "main_categories_source": "data/tags/clothing_tags.json"
   },
   "locations": {
-    "canonical_values": ["bathroom", "bar", "beach", "cafeteria", "class", "clinic", "coffee_shop", "home", "locker_room", "mall", "office", "park", "pier", "shower", "lounge"],
+    "canonical_values": ["academy", "bathroom", "cafeteria", "clinic", "locker_room", "beach", "pier", "park", "coffee_shop", "clothing_store", "bar", "shoot_studio", "shoot_changing_room", "exam", "home"],
     "suggestions_by_target_yolo_evidence": {
       "location_beach": ["beach", "pier", "park"],
       "location_park": ["park", "beach", "pier"],
-      "location_class": ["class", "cafeteria"],
-      "location_bar": ["bar", "coffee_shop", "mall"],
-      "location_home": ["home", "lounge"],
-      "location_office": ["office"],
-      "location_bathroom": ["bathroom", "shower"],
+      "location_class": ["cafeteria"],
+      "location_bar": ["bar", "coffee_shop"],
+      "location_home": ["home"],
+      "location_bathroom": ["bathroom"],
       "location_clinic": ["clinic"]
     },
     "automatic_equivalence": false

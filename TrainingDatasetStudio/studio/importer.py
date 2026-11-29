@@ -60,11 +60,24 @@ def _approved_yolo_registry() -> dict:
     return registry
 
 
+def _normalize_body_images_target_mask(target_mask: dict | None) -> dict | None:
+    if not isinstance(target_mask, dict):
+        return None
+    if "cum" in target_mask and "accessory" in target_mask:
+        if (isinstance(target_mask["cum"], bool)
+                and isinstance(target_mask["accessory"], bool)):
+            return {
+                "cum": {"target": bool(target_mask["cum"]), "evaluated": True},
+                "accessory": {"target": bool(target_mask["accessory"]), "evaluated": True},
+            }
+    return target_mask
+
+
 def _valid_body_images_target_mask(target_mask: dict | None,
                                   require_evaluated: bool = False) -> bool:
+    target_mask = _normalize_body_images_target_mask(target_mask)
     if not isinstance(target_mask, dict):
         return False
-    evaluated = False
     for name in ("cum", "accessory"):
         state = target_mask.get(name)
         if not isinstance(state, dict) or set(("target", "evaluated")) - set(state):
@@ -75,8 +88,12 @@ def _valid_body_images_target_mask(target_mask: dict | None,
             return False
         if not state["evaluated"] and state["target"] is not None:
             return False
-        evaluated = evaluated or state["evaluated"]
-    return evaluated or not require_evaluated
+    if require_evaluated:
+        return any(
+            target_mask[name]["evaluated"] is True
+            for name in ("cum", "accessory")
+        )
+    return True
 
 
 class BundleImportError(ValueError):
@@ -302,9 +319,17 @@ class BundleImporter:
         with self.store.connect() as db:
             previous = db.execute("SELECT id FROM bundles WHERE bundle_sha256=?", (digest,)).fetchone()
             if previous:
+                status_counts = {
+                    name: int(db.execute(
+                        "SELECT COUNT(*) FROM records WHERE bundle_id=? AND status=?",
+                        (int(previous["id"]), name),
+                    ).fetchone()[0])
+                    for name in STATUS_NAMES
+                }
                 return {"bundle_id": manifest["bundle_id"], "bundle_sha256": digest,
-                        "duplicate": True, "record_count": 0, "accepted": 0,
-                        "warning": 0, "quarantined": 0, "rejected": 0,
+                        "duplicate": True, "record_count": 0,
+                        "already_present": sum(status_counts.values()),
+                        **status_counts,
                         "message": "This immutable bundle is already imported."}
         created_media: list[Path] = []
         try:

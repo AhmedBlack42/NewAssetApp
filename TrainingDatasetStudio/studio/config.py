@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,6 +28,10 @@ class StudioConfig:
     @property
     def data_dir(self) -> Path:
         return self.root / "data"
+
+    @property
+    def training_source_dir(self) -> Path:
+        return self.root.parent / "training_source"
 
     @property
     def database_path(self) -> Path:
@@ -59,6 +64,32 @@ class StudioConfig:
     @property
     def app_db_file(self) -> Path:
         return self.database_path
+
+    def validate_owned_paths(self) -> None:
+        data_dir = self.data_dir.resolve()
+        database = self.database_path.resolve()
+        studio_root = self.root.resolve()
+        if data_dir.parent != studio_root:
+            raise ValueError(
+                f"TrainingDatasetStudio data directory must resolve directly under "
+                f"{studio_root}; resolved {data_dir}."
+            )
+        if database.parent != data_dir:
+            raise ValueError(
+                f"TrainingDatasetStudio database must resolve inside {data_dir}; "
+                f"resolved {database}."
+            )
+
+    def startup_diagnostics(self) -> dict[str, str]:
+        self.validate_owned_paths()
+        return {
+            "application": "TrainingDatasetStudio",
+            "project_root": str(self.root.resolve()),
+            "python_executable": str(Path(sys.executable).resolve()),
+            "database": str(self.database_path.resolve()),
+            "data_dir": str(self.data_dir.resolve()),
+            "training_source": str((self.root.parent / "training_source").resolve()),
+        }
 
     def ensure_directories(self) -> None:
         for path in (self.data_dir, self.media_dir, self.output_dir, self.log_dir):

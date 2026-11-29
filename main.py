@@ -3,9 +3,7 @@ from __future__ import annotations
 import sys
 import logging
 from pathlib import Path
-
 from PySide6.QtWidgets import QApplication, QMessageBox
-
 from app.application import create_application
 from app.config import AppConfig
 from app.logging_setup import configure_logging
@@ -91,6 +89,13 @@ def _acceptance_config(argv: list[str]) -> AppConfig:
 def main() -> int:
     config = _acceptance_config(sys.argv[1:])
     configure_logging(config.logs_dir)
+    diagnostics = config.startup_diagnostics()
+    logger.info(
+        "Startup identity=%s root=%s python=%s database=%s data_dir=%s training_source=%s",
+        diagnostics["application"], diagnostics["project_root"],
+        diagnostics["python_executable"], diagnostics["database"],
+        diagnostics["data_dir"], diagnostics["training_source"],
+    )
     app = QApplication(sys.argv)
     app.setApplicationName(config.app_name)
     app.setOrganizationName("NewAssetApp")

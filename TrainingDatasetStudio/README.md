@@ -1,40 +1,104 @@
 # TrainingDatasetStudio
 
-TrainingDatasetStudio is implemented as a separate PySide6 application with an
-independent Python environment and SQLite store:
+TrainingDatasetStudio is an independent PySide6 application for importing
+NewAssetApp bundles and managing model-specific dataset/training lifecycles.
 
-- GUI entry point: `main.py`
-- Launcher: `run_app.ps1`
-- Config and store: `studio/config.py`, `studio/store.py`
-- Import: `studio/importer.py`
-- Dataset builder/export: `studio/datasets.py`
-- Validation and Colab packages: `studio/datasets.py`
-- Model-artifact and CPU training workflows: `studio/training.py`,
-  `studio/train_entry.py`, `studio/shared_train.py`
+## Independent workspace
 
-Launch from this directory:
+Default paths are relative to `TrainingDatasetStudio/`:
+
+- Entry point: `main.py`
+- Database: `data/studio.sqlite3`
+- Imported/cached media: `storage/`
+- Generated packages and artifacts: `outputs/`
+- Logs: `logs/`
+- Import contracts: `contracts/`
+- Active registries: `registries/`
+
+Studio does not modify NewAssetApp's database or source-media collection.
+Its imported decisions remain in Studio and are not written back to NewAssetApp.
+
+## Launch
 
 ```powershell
+cd .\TrainingDatasetStudio
 .\run_app.ps1
 ```
 
-The Studio database is `data/studio.sqlite3`. It is independent from NewAssetApp's
-database. Shared-training resume is explicitly not implemented; new confirmed
-runs must be started from a package and finalized dataset version. Production
-activation is not performed by Studio.
+Studio uses an independent `.venv` and should not be launched with the
+NewAssetApp virtual environment.
 
-NewAssetApp publishes immutable source bundles under the project-root
-`training_source/bundles/` directory. New bundles use `contracts/newassetapp_import_v4.schema.json`; earlier v2/v3
-bundles remain backward-compatible as supported by the importer. Studio must not
-scan `output/` or the legacy `train_data/` directory as a substitute for reviewed
-training records. Imported decisions belong to Studio and are not written back
-into NewAssetApp.
+## Import workflow
 
-For YOLO, `registries/yolo_detector_v1.json` is the only active Studio class
-registry. Imports with a different class-ID/name mapping are quarantined, and
-dataset finalization and training authorization independently recheck that
-registry. Historical annotations remain available for review but cannot become
-current training targets unless corrected to an approved class.
+NewAssetApp creates immutable source bundles under the repository-root
+`training_source/bundles/` directory. Studio validates and imports bundle
+manifests, registries, media hashes, task identities, review states, and source
+provenance.
 
-The latest bounded lifecycle verification and its remaining readiness blockers
-are recorded in `../reports/TRAINING_DATA_LIFECYCLE_CONTINUATION.md`.
+Contract versions are stored under `contracts/`. Studio should import only
+validated bundles; it must not treat arbitrary `output/` or legacy `train_data/`
+files as authoritative reviewed records.
+
+## Dataset lifecycle
+
+- Create model/task-specific datasets.
+- Select or accumulate confirmed, eligible records.
+- Keep source-image hashes together across splits and, when membership is verified,
+  keep every image from the same photoshoot together. Unknown memberships are not inferred.
+- Create immutable dataset versions.
+- Finalize versions after media, registry, target, class, and provenance checks.
+- Generate Colab or shared-CNN packages.
+
+The default split policy is a 70/15/15 source-group split, subject to explicit
+implementation and readiness rules. Dataset finalization is not the same as
+production readiness.
+
+## Readiness and authorization
+
+Readiness must be evaluated independently for YOLO, shared-CNN heads, broad
+clothing, detailed clothing, and corruption tasks. Every selected finalized
+version is rechecked for source-group minimums, media integrity, duplicate and
+invalid targets, registry compatibility, package provenance, and file hashes
+before real training authorization.
+
+Training authorization requires explicit confirmation. A dry-run or trainer stub
+must not create a real training run.
+
+## YOLO registry
+
+`registries/yolo_detector_v1.json` is the active 31-class Studio registry.
+Historical or mismatched registries remain historical only and cannot become
+approved current targets silently.
+
+## Package and RAR status
+
+Colab package generation validates package files and manifests. A staged folder is
+not RAR-ready. A genuine `.rar` archive must be created with the existing WinRAR/RAR
+writer and pass format, integrity, contents, manifest, and hash validation. Its actual
+size must be at least 500,000,000 bytes (500 MB decimal). The latest legitimate
+package was approximately 919 KB, below that archive minimum. Padding, duplicated
+files, or substituting another archive format are not valid ways to satisfy it.
+
+## Model artifacts
+
+Studio records training runs and can export shared-model artifacts. Production
+activation and automatic replacement/rollback are not implemented. Artifact
+return/import workflows must preserve model identity and hash validation.
+
+Shared-training resume is not implemented. New confirmed runs require a package
+and finalized dataset version.
+
+## Testing
+
+Use the repository virtual environment or Studio's own environment only if all
+dependencies are already present:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest tests.studio.test_dataset_lifecycle -v
+.\.venv\Scripts\python.exe scripts\gui_acceptance\run_gui_acceptance.py --suite smoke --app studio
+```
+
+The lifecycle report is not a claim of production readiness:
+
+- [Lifecycle continuation report](../reports/TRAINING_DATA_LIFECYCLE_CONTINUATION.md)
+- [Current project status](../reports/CURRENT_PROJECT_STATUS.md)

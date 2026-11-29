@@ -10,8 +10,20 @@ __pycache__/
 .ruff_cache/
 .tox/
 .vscode/
+.idea/
+.DS_Store
+Thumbs.db
 samples/
 reports/backups
+NewAssetApp.session.sql
+*.session.sql
+*.tmp
+*.temp
+*.bak
+*.dmp
+*.crash
+coverage/
+htmlcov/
 # Local secrets and machine-specific overrides
 .env
 .env.*
@@ -49,6 +61,8 @@ training_data/
 *.sqlite
 *.sqlite3
 *.log
+*.log.*
+*.trace
 clip_labeler/temp/
 # Media files are user/generated data unless explicitly reviewed as design artwork.
 *.jpg
@@ -79,6 +93,18 @@ thumbnails/
 frames/
 clips/
 temp/**
+gui_screenshots/
+TrainingDatasetStudio/.venv/
+TrainingDatasetStudio/.venv*/
+TrainingDatasetStudio/data/*.sqlite
+TrainingDatasetStudio/data/*.sqlite3
+TrainingDatasetStudio/data/*.db
+TrainingDatasetStudio/storage/
+TrainingDatasetStudio/outputs/
+TrainingDatasetStudio/logs/
+training_source/bundles/
+*.rar
+*.7z
 !temp/gui_redesign_proposals/
 temp/gui_redesign_proposals/**
 !temp/gui_redesign_proposals/20261023_dashboard_tagger_flow_refinement_v2/

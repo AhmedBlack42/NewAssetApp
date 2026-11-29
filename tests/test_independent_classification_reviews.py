@@ -8,14 +8,17 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
-from app.core.database import Database
+from app.core.database import Database, MIGRATIONS
 from app.core.training_source_exporter import export_training_source_bundle
+from app.core.output_exporter import build_normal_output_plan, export_normal_output
 from app.core.dataset_exporter import export_yolo_dataset
+from app.core.yolo_registry import approved_yolo_classes
 from TrainingDatasetStudio.studio.config import StudioConfig
 from TrainingDatasetStudio.studio.importer import BundleImporter
 from TrainingDatasetStudio.studio.store import StudioStore
+from normal_crop_test_support import register_successful_normal_export
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,15 +47,19 @@ class IndependentClassificationReviewTests(unittest.TestCase):
         with sqlite3.connect(path) as connection:
             connection.execute(
                 "CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
-            connection.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(19,'legacy-migration')")
-            connection.execute(
-                """CREATE TABLE classification_task_reviews(
-                   id INTEGER PRIMARY KEY, created_at TEXT NOT NULL,
-                   confirmation_status TEXT NOT NULL,human_confirmed INTEGER NOT NULL)""")
+            for version in range(1, 20):
+                connection.executescript(
+                    "BEGIN IMMEDIATE;\n" + MIGRATIONS[version] +
+                    f"\nINSERT INTO schema_migrations(version,applied_at) "
+                    f"VALUES ({version},'legacy-migration');\nCOMMIT;"
+                )
             connection.execute(
                 """INSERT INTO classification_task_reviews
-                   (id,created_at,confirmation_status,human_confirmed)
-                   VALUES(1,'2026-01-02 03:04:05','confirmed',1)""")
+                   (id,proposal_id,source_image_id,detection_id,task_head,target_label,
+                    source_sha256,crop_bbox_json,registry_id,registry_version,
+                    confirmation_status,human_confirmed,created_at)
+                   VALUES(1,1,1,1,'body_images','boobs','legacy-source','[1,2,3,4]',
+                          'legacy-registry','v1','confirmed',1,'2026-01-02 03:04:05')""")
         connection.close()
         legacy = Database(path)
         legacy.initialize()
@@ -88,11 +95,27 @@ class IndependentClassificationReviewTests(unittest.TestCase):
         self.assertNotIn("confirmed_at", columns)
         self.assertEqual(version, 19)
 
-    def _detection(self, class_id: int, name: str):
+    def _detection(self, class_id: int, name: str, *, model_id="fixture",
+                   model_digest="synthetic-yolo-v1"):
         return self.database.record_yolo_detection(
-            self.source_id, model_id="fixture", model_digest="synthetic-yolo-v1",
+            self.source_id, model_id=model_id, model_digest=model_digest,
             class_id=class_id, class_name=name, confidence=.91,
             bbox_xyxy=[10, 12, 145, 112])
+
+    @staticmethod
+    def _active_class_id(name: str) -> int:
+        return next(class_id for class_id, class_name in approved_yolo_classes().items()
+                    if class_name == name)
+
+    @staticmethod
+    def _historical_yolo_manifest() -> dict:
+        manifest = json.loads((ROOT / "models" / "model_manifest.json").read_text(
+            encoding="utf-8"))
+        return manifest["models"]["yolo"]
+
+    @classmethod
+    def _historical_class_id(cls, name: str) -> int:
+        return cls._historical_yolo_manifest()["class_names"].index(name)
 
     def _confirm(self, proposal, task, label, **payload_overrides):
         return self.database.save_classification_task_review(
@@ -129,27 +152,155 @@ class IndependentClassificationReviewTests(unittest.TestCase):
             ).fetchone()[0]
         self.assertEqual(proposal_count, 1)
 
-    def test_person_effective_eligibility_excludes_fullbody(self):
-        person = self._detection(0, "person")
+    def test_person_human_fullbody_derives_fullbody_target_without_yolo_mapping(self):
+        person = self._detection(self._active_class_id("person"), "person")
         state = self.database.effective_detection_state(person["proposal_id"])
         self.assertEqual(set(state["eligible_tasks"]), {"arousal", "corruption"})
-        with self.assertRaisesRegex(ValueError, "person region"):
-            self.database.save_normal_crop_choice(
-                person["proposal_id"], "fullbody",
-                main_tag="maid", fullbody_state="clothed")
+        self.database.save_normal_crop_choice(
+            person["proposal_id"], "fullbody", main_tag="maid",
+            fullbody_state="clothed", fullbody_cnn_target="clothed")
+        self.database.ensure_active_detection_crop(int(person["detection_id"]))
+        self.database.confirm_normal_crop_human_tags(person["proposal_id"])
+        confirmed = next(
+            row for row in self.database.normal_crop_records()
+            if row["id"] == person["proposal_id"]
+        )
+        self.assertTrue(confirmed["normal_confirmed"])
+        self.assertEqual(confirmed["normal_main_tag"], "maid")
+        register_successful_normal_export(self.database, person["proposal_id"])
+        ids = self.database.confirm_normal_crop_classification(person["proposal_id"])
+        self.assertEqual(len(ids), 1)
+        self.assertEqual(
+            [(row["task_head"], row["class_label"]) for row in self.database.current_training_examples()
+             if row["proposal_id"] == person["proposal_id"]],
+            [("fullbody", "clothed")],
+        )
+
+    def test_person_human_fullbody_tags_export_without_fullbody_cnn_eligibility(self):
+        source = self.root / "transparent_person.png"
+        image = Image.new("RGBA", (160, 120), (0, 0, 0, 0))
+        ImageDraw.Draw(image).rectangle((20, 5, 140, 115), fill=(40, 120, 180, 255))
+        image.save(source)
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        source_id, _ = self.database.upsert_source_image({
+            "path": str(source.resolve()), "sha256": digest,
+            "width": 160, "height": 120, "file_size": source.stat().st_size,
+            "modified_ns": source.stat().st_mtime_ns,
+        })
+        person = self.database.record_yolo_detection(
+            source_id, model_id="fixture", model_digest="synthetic-yolo-v1",
+            class_id=self._active_class_id("person"), class_name="person",
+            confidence=.91, bbox_xyxy=[0, 0, 160, 120],
+        )
+        proposal_id = int(person["proposal_id"])
+        self.database.save_normal_crop_choice(
+            proposal_id, "fullbody", main_tag="maid", fullbody_state="clothed",
+            subtags=["bra"], fullbody_cnn_target="clothed")
+        self.database.ensure_active_detection_crop(int(person["detection_id"]))
+        self.database.confirm_normal_crop_human_tags(proposal_id)
+
+        self.assertFalse(any(
+            row["proposal_id"] == proposal_id
+            for row in self.database.current_training_examples()
+        ))
+
+        plan = build_normal_output_plan(self.database, self.root / "person-output", [proposal_id])
+        self.assertEqual(plan["item_count"], 1, plan["skipped"])
+        result = export_normal_output(self.database, plan)
+        self.assertEqual((result["written_count"], result["failure_count"]), (1, 0),
+                         result["failures"])
+        self.assertEqual(result["training_failure_count"], 0)
+        self.assertTrue(result["training_example_ids"])
+        self.assertTrue(any(
+            row["proposal_id"] == proposal_id and row["task_head"] == "fullbody"
+            for row in self.database.current_training_examples()
+        ))
+        self.assertTrue(Path(result["written"][0]).is_file())
+        self.assertEqual(Path(result["written"][0]).name, "maid_bra1.webp")
 
     def test_normal_suggestion_approve_and_reject_touch_only_one_task(self):
-        face = self._detection(1, "face")
+        clothing = self._detection(self._active_class_id("boobs_cover_item"), "boobs_cover_item")
+        cnn = self.database.record_cnn_prediction(
+            clothing["detection_id"], model_id="clothing_classifier",
+            model_digest="disposable-clothing-classifier-v1", class_name="footwear",
+            confidence=.91, probabilities={"footwear": .91})
+        self.assertEqual(cnn["category"], "clothing")
+
+        fine_id = self.database.save_classification_task_review(
+            clothing["proposal_id"], "clothing_fine", "heels",
+            {"validity_state": "valid", "subtags": [],
+             "clothing_family_tag": "footwear"},
+            action="confirmed", training_eligible=True)
         approve_id = self.database.save_normal_suggestion_review(
-            face["proposal_id"], "draft")
+            clothing["proposal_id"], "draft")
         rejected_id = self.database.save_normal_suggestion_review(
-            face["proposal_id"], "rejected")
-        statuses = self.database.classification_task_status(face["proposal_id"])
-        self.assertEqual(statuses["body_images"]["target_label"], "bodypart_face")
-        self.assertEqual(statuses["body_images"]["confirmation_status"], "rejected")
-        self.assertEqual(statuses["body_images"]["human_confirmed"], 0)
-        self.assertEqual(statuses["body_images"]["training_eligible"], 0)
+            clothing["proposal_id"], "rejected")
+        statuses = self.database.classification_task_status(clothing["proposal_id"])
+        self.assertEqual(statuses["clothing_broad"]["target_label"], "footwear")
+        self.assertEqual(statuses["clothing_broad"]["confirmation_status"], "rejected")
+        self.assertEqual(statuses["clothing_broad"]["human_confirmed"], 0)
+        self.assertEqual(statuses["clothing_broad"]["training_eligible"], 0)
+        self.assertEqual(statuses["clothing_fine"]["id"], fine_id)
+        self.assertEqual(statuses["clothing_fine"]["target_label"], "heels")
+        self.assertEqual(statuses["clothing_fine"]["confirmation_status"], "confirmed")
+        self.assertEqual(statuses["clothing_fine"]["human_confirmed"], 1)
+        self.assertEqual(statuses["clothing_fine"]["training_eligible"], 1)
         self.assertNotEqual(approve_id, rejected_id)
+        examples = [row for row in self.database.current_training_examples()
+                    if row["proposal_id"] == clothing["proposal_id"]]
+        self.assertEqual({(row["task"], row["task_head"], row["class_label"])
+                          for row in examples},
+                         {("clothing_fine", None, "heels")})
+        with self.database.connect() as connection:
+            suggestion_rows = connection.execute(
+                """SELECT task_head,target_label,confirmation_status,detection_id,
+                          source_sha256,crop_bbox_json,suggestion_provenance_json
+                   FROM classification_task_reviews WHERE proposal_id=? AND id IN (?,?)
+                   ORDER BY id""",
+                (clothing["proposal_id"], approve_id, rejected_id),
+            ).fetchall()
+            yolo = connection.execute(
+                "SELECT class_id,class_name FROM yolo_detections WHERE id=?",
+                (clothing["detection_id"],),
+            ).fetchone()
+            cnn_row = connection.execute(
+                """SELECT model_id,model_digest,class_name,confidence,status
+                   FROM cnn_predictions WHERE id=?""",
+                (cnn["prediction_id"],),
+            ).fetchone()
+        self.assertEqual(tuple(yolo), (self._active_class_id("boobs_cover_item"), "boobs_cover_item"))
+        self.assertEqual(tuple(cnn_row), (
+            "clothing_classifier", "disposable-clothing-classifier-v1",
+            "footwear", .91, "ok"))
+        self.assertEqual(len(suggestion_rows), 2)
+        for row, expected_status in zip(suggestion_rows, ("draft", "rejected")):
+            self.assertEqual(row["task_head"], "clothing_broad")
+            self.assertEqual(row["target_label"], "footwear")
+            self.assertEqual(row["confirmation_status"], expected_status)
+            self.assertEqual(row["detection_id"], clothing["detection_id"])
+            self.assertEqual(row["crop_bbox_json"], "[10.0, 12.0, 145.0, 112.0]")
+            provenance = json.loads(row["suggestion_provenance_json"])
+            self.assertEqual(provenance["cnn"]["model_id"], "clothing_classifier")
+            self.assertEqual(provenance["cnn"]["model_digest"],
+                             "disposable-clothing-classifier-v1")
+            self.assertEqual(provenance["cnn"]["class_name"], "footwear")
+            self.assertEqual(provenance["cnn"]["confidence"], .91)
+
+    def test_normal_suggestion_without_task_specific_prediction_is_rejected(self):
+        clothing = self._detection(self._active_class_id("boobs_cover_item"), "boobs_cover_item")
+        with self.assertRaisesRegex(ValueError, "no verified task-specific model suggestion"):
+            self.database.save_normal_suggestion_review(clothing["proposal_id"], "draft")
+        with self.database.connect() as connection:
+            review_count = connection.execute(
+                "SELECT COUNT(*) FROM classification_task_reviews WHERE proposal_id=?",
+                (clothing["proposal_id"],),
+            ).fetchone()[0]
+            training_count = connection.execute(
+                "SELECT COUNT(*) FROM training_examples WHERE proposal_id=?",
+                (clothing["proposal_id"],),
+            ).fetchone()[0]
+        self.assertEqual(review_count, 0)
+        self.assertEqual(training_count, 0)
 
     def test_normal_crop_invalid_is_proposal_scoped_and_restorable(self):
         face = self._detection(1, "face")
@@ -499,8 +650,8 @@ class IndependentClassificationReviewTests(unittest.TestCase):
         self.assertEqual(rows[0]["crop_bbox_xyxy"], [10.0, 12.0, 145.0, 112.0])
 
     def test_clothing_broad_and_detailed_tasks_are_separately_confirmed(self):
-        # The installed 32-class YOLO checkpoint uses class 10 for this name.
-        clothing = self._detection(10, "boobs_cover_item")
+        active_id = self._active_class_id("boobs_cover_item")
+        clothing = self._detection(active_id, "boobs_cover_item")
         self._confirm(clothing, "clothing_broad", "footwear")
         self.assertEqual({(row["task"], row["class_label"])
                           for row in self.database.current_training_examples()
@@ -511,6 +662,79 @@ class IndependentClassificationReviewTests(unittest.TestCase):
                           for row in self.database.current_training_examples()
                           if row["proposal_id"] == clothing["proposal_id"]},
                          {("clothing_broad", "footwear"), ("clothing_fine", "heels")})
+        with self.database.connect() as connection:
+            detection = connection.execute(
+                "SELECT class_id,class_name,model_id,model_digest FROM yolo_detections WHERE id=?",
+                (clothing["detection_id"],),
+            ).fetchone()
+            corrections = connection.execute(
+                "SELECT COUNT(*) FROM correction_records WHERE proposal_id=?",
+                (clothing["proposal_id"],),
+            ).fetchone()[0]
+        self.assertEqual(tuple(detection), (
+            active_id, "boobs_cover_item",
+            "fixture", "synthetic-yolo-v1"))
+        self.assertEqual(corrections, 0)
+
+    def test_historical_same_name_class_requires_and_records_authoritative_correction(self):
+        historical_id = self._historical_class_id("boobs_cover_item")
+        active_id = self._active_class_id("boobs_cover_item")
+        historical_manifest = self._historical_yolo_manifest()
+        self.assertNotEqual(historical_id, active_id)
+        clothing = self._detection(
+            historical_id, "boobs_cover_item", model_id="yolo",
+            model_digest=historical_manifest["file"]["sha256"])
+        with self.assertRaisesRegex(ValueError, "historical YOLO class"):
+            self._confirm(clothing, "clothing_broad", "footwear")
+        self.assertEqual(self.database.current_training_examples(), [])
+
+        correction_id = self.database.save_yolo_class_correction(
+            clothing["proposal_id"], active_id, "newassetapp_yolo_detector_v1")
+        effective = self.database.effective_detection_state(clothing["proposal_id"])
+        self.assertEqual((effective["class_id"], effective["class_name"]),
+                         (active_id, "boobs_cover_item"))
+        yolo_examples = [row for row in self.database.current_training_examples("yolo_detector")
+                         if row["proposal_id"] == clothing["proposal_id"]]
+        self.assertEqual(len(yolo_examples), 1)
+        self.assertEqual(yolo_examples[0]["class_label"], "boobs_cover_item")
+        self.assertEqual(yolo_examples[0]["correction_record_id"], correction_id)
+
+        with self.database.connect() as connection:
+            detection = connection.execute(
+                "SELECT class_id,class_name,model_id,model_digest FROM yolo_detections WHERE id=?",
+                (clothing["detection_id"],),
+            ).fetchone()
+            correction = connection.execute(
+                """SELECT decision_type,original_snapshot_json,corrected_payload_json
+                   FROM correction_records WHERE id=? AND proposal_id=?""",
+                (correction_id, clothing["proposal_id"]),
+            ).fetchone()
+            correction_count = connection.execute(
+                "SELECT COUNT(*) FROM correction_records WHERE proposal_id=?",
+                (clothing["proposal_id"],),
+            ).fetchone()[0]
+        self.assertEqual(tuple(detection), (
+            historical_id, "boobs_cover_item", "yolo",
+            historical_manifest["file"]["sha256"]))
+        self.assertEqual(correction_count, 1)
+        self.assertEqual(correction["decision_type"], "corrected")
+        original = json.loads(correction["original_snapshot_json"])["yolo"]
+        corrected = json.loads(correction["corrected_payload_json"])
+        self.assertEqual((original["class_id"], original["class_name"]),
+                         (historical_id, "boobs_cover_item"))
+        self.assertEqual((original["model_id"], original["model_digest"]),
+                         ("yolo", historical_manifest["file"]["sha256"]))
+        self.assertEqual((corrected["yolo_annotation_class_id"],
+                          corrected["yolo_annotation_class_name"]),
+                         (active_id, "boobs_cover_item"))
+        self.assertTrue(corrected["class_correction"])
+        self.assertFalse(corrected["bbox_correction"])
+        self.assertEqual(corrected["bbox_xyxy"], [10.0, 12.0, 145.0, 112.0])
+        self.assertEqual(len(yolo_examples), 1)
+        self.assertEqual((
+            yolo_examples[0]["class_label"], yolo_examples[0]["correction_record_id"],
+            yolo_examples[0]["training_eligible"]),
+            ("boobs_cover_item", correction_id, 1))
 
     def test_task_timestamps_are_independent_and_bbox_staling_preserves_confirmation_time(self):
         face = self._detection(1, "face")

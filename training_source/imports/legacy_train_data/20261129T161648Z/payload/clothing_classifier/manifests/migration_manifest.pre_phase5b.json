@@ -1,0 +1,6 @@
+{
+  "status": "manual_user_population_required",
+  "source_data_untouched": "train_data/cnn_train/asset_classifier_data",
+  "class_count": 26,
+  "copied_or_relabelled_examples": 0
+}

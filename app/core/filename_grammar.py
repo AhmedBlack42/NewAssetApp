@@ -22,9 +22,16 @@ def _main_values(group: str, tag_types=("main",)) -> set[str]:
 
 
 def clothing_filename(main_tag: str, sequence: int, subtags=()) -> str:
-    if main_tag not in _main_values("clothing", ("main", "tag")):
+    from app.core.clothing_taxonomy import clothing_classes, suggested_clothing_tags
+    broad_values = {item["class_name"] for item in clothing_classes()}
+    details = _main_values("clothing", ("main", "tag"))
+    if main_tag not in details | broad_values:
         raise ValueError(f"Unverified Clothing main tag: {main_tag!r}")
     values = _validate_subtags("clothing", subtags)
+    if main_tag in broad_values:
+        selected_details = set(values) & details
+        if selected_details - set(suggested_clothing_tags(main_tag)):
+            raise ValueError(f"Clothing subtags do not belong to {main_tag!r}.")
     from app.core.classification_taxonomy import serialize_filename
     return serialize_filename([main_tag], values, sequence)
 
@@ -36,9 +43,14 @@ def parse_clothing_filename(filename: str) -> dict:
         if len(parsed["main_tags"]) != 1:
             raise ValueError("Clothing filenames have exactly one main tag.")
         main = parsed["main_tags"][0]
-        if main not in _main_values("clothing", ("main", "tag")):
+        from app.core.clothing_taxonomy import clothing_classes, suggested_clothing_tags
+        broad_values = {item["class_name"] for item in clothing_classes()}
+        detail_values = _main_values("clothing", ("main", "tag"))
+        if main not in detail_values | broad_values:
             raise ValueError("Clothing filename contains an unknown main tag.")
         _validate_subtags("clothing", parsed["subtags"])
+        if main in broad_values and (set(parsed["subtags"]) & detail_values) - set(suggested_clothing_tags(main)):
+            raise ValueError(f"Clothing filename contains a subtag incompatible with {main!r}.")
         return {"main_tag": main, "subtags": parsed["subtags"],
                 "sequence": parsed["sequence"], "filename": Path(filename).name,
                 "source_metadata_only": True}

@@ -1,0 +1,145 @@
+{
+  "workspace": "F:\\My Tools\\New folder\\NewAssetApp\\TrainingDatasetStudio\\annotation_workspaces\\yolo_detector_v1_manual",
+  "registry_id": "newassetapp_yolo_detector_v1",
+  "registry_class_count": 31,
+  "registry_sha256": "519d662aad45b1a29c5ad700a09c49675ce745c195c916b8d0a6404e0d46634a",
+  "classes": [
+    {
+      "id": 0,
+      "name": "person"
+    },
+    {
+      "id": 1,
+      "name": "face"
+    },
+    {
+      "id": 2,
+      "name": "portrait_frame"
+    },
+    {
+      "id": 3,
+      "name": "boobs"
+    },
+    {
+      "id": 4,
+      "name": "ass"
+    },
+    {
+      "id": 5,
+      "name": "pussy"
+    },
+    {
+      "id": 6,
+      "name": "legs"
+    },
+    {
+      "id": 7,
+      "name": "boobs_cover_item"
+    },
+    {
+      "id": 8,
+      "name": "pussy_cover_item"
+    },
+    {
+      "id": 9,
+      "name": "ass_cover_item"
+    },
+    {
+      "id": 10,
+      "name": "leg_cover_item"
+    },
+    {
+      "id": 11,
+      "name": "accessory_footwear"
+    },
+    {
+      "id": 12,
+      "name": "fullbody_shower"
+    },
+    {
+      "id": 13,
+      "name": "fullbody_maid"
+    },
+    {
+      "id": 14,
+      "name": "fullbody_nurse"
+    },
+    {
+      "id": 15,
+      "name": "fullbody_uniform"
+    },
+    {
+      "id": 16,
+      "name": "fullbody_athletic"
+    },
+    {
+      "id": 17,
+      "name": "fullbody_swimsuit"
+    },
+    {
+      "id": 18,
+      "name": "fullbody_bikini"
+    },
+    {
+      "id": 19,
+      "name": "fullbody_work"
+    },
+    {
+      "id": 20,
+      "name": "fullbody_clothed"
+    },
+    {
+      "id": 21,
+      "name": "fullbody_bare"
+    },
+    {
+      "id": 22,
+      "name": "fullbody_underwear"
+    },
+    {
+      "id": 23,
+      "name": "location_class"
+    },
+    {
+      "id": 24,
+      "name": "location_office"
+    },
+    {
+      "id": 25,
+      "name": "location_bathroom"
+    },
+    {
+      "id": 26,
+      "name": "location_bar"
+    },
+    {
+      "id": 27,
+      "name": "location_park"
+    },
+    {
+      "id": 28,
+      "name": "location_beach"
+    },
+    {
+      "id": 29,
+      "name": "location_clinic"
+    },
+    {
+      "id": 30,
+      "name": "location_home"
+    }
+  ],
+  "source_inventory": {
+    "source_images": 684,
+    "valid_images": 684,
+    "invalid_image_count": 0,
+    "unique_images": 684,
+    "duplicate_groups": 0,
+    "duplicate_extra_files": 0
+  },
+  "staged_unique_images": 684,
+  "checkpoint_sha256_before": "57449664aa24427c703770ae155a361da252f26be4840242aae95f3017df58ea",
+  "checkpoint_sha256_after": "57449664aa24427c703770ae155a361da252f26be4840242aae95f3017df58ea",
+  "checkpoint_unchanged": true,
+  "registry_unchanged": true
+}

@@ -8,7 +8,9 @@ from pathlib import Path
 from PIL import Image
 
 from app.core.database import Database
+from app.core.output_exporter import build_normal_output_plan, export_normal_output
 from app.core.training_source_exporter import export_training_source_bundle
+from TrainingDatasetStudio.studio.config import StudioConfig
 from TrainingDatasetStudio.studio.store import StudioStore
 
 
@@ -71,10 +73,11 @@ def create_fixture(root: Path) -> AcceptanceFixture:
         (4, "ass", [420, 600, 650, 820]),
         (5, "pussy", [220, 700, 420, 930]),
         (6, "legs", [520, 800, 760, 1120]),
-        (20, "fullbody_maid", [50, 200, 870, 1160]),
+        (13, "fullbody_maid", [50, 200, 870, 1160]),
         (24, "location_office", [50, 50, 870, 170]),
         (10, "boobs_cover_item", [260, 330, 500, 570]),
         (0, "person", [650, 350, 850, 700]),
+        (1, "face", [5, 500, 180, 800]),
     )
     for index, (class_id, class_name, bbox) in enumerate(detections):
         database.record_yolo_detection(
@@ -84,28 +87,40 @@ def create_fixture(root: Path) -> AcceptanceFixture:
         )
     database.create_manual_proposal(source_id)
     manual_detection = database.create_manual_detection(
-        source_id, [690, 360, 860, 540])
+        source_id, [690, 360, 860, 540], class_id=1,
+        registry_id="newassetapp_yolo_detector_v1")
     with database.connect() as connection:
         body_row = connection.execute(
-            "SELECT p.id,d.class_name FROM asset_proposals p JOIN yolo_detections d ON d.id=p.detection_id "
+            "SELECT p.id,p.detection_id,d.class_name FROM asset_proposals p JOIN yolo_detections d ON d.id=p.detection_id "
             "WHERE d.class_name='boobs' ORDER BY d.id LIMIT 1").fetchone()
         fullbody_row = connection.execute(
-            "SELECT p.id FROM asset_proposals p JOIN yolo_detections d ON d.id=p.detection_id "
+            "SELECT p.id,p.detection_id FROM asset_proposals p JOIN yolo_detections d ON d.id=p.detection_id "
             "WHERE d.class_name='fullbody_maid' ORDER BY d.id LIMIT 1").fetchone()
     if body_row:
         database.save_normal_crop_choice(
             int(body_row["id"]), "body_images", main_tag="boobs",
-            subtags=["cum"], body_images_cnn_target="bodypart_cum")
+            subtags=["cum"])
+        database.ensure_active_detection_crop(int(body_row["detection_id"]))
+        database.confirm_normal_crop_human_tags(int(body_row["id"]))
+        normal_plan = build_normal_output_plan(
+            database, root / "normal_output", [int(body_row["id"])])
+        normal_export = export_normal_output(database, normal_plan)
+        if normal_export["failure_count"] or normal_export["training_failure_count"]:
+            raise RuntimeError(
+                f"Disposable Normal Processing export failed: {normal_export['failures']} "
+                f"{normal_export['training_failures']}")
         database.confirm_normal_crop_classification(int(body_row["id"]))
     if fullbody_row:
         database.save_normal_crop_choice(
             int(fullbody_row["id"]), "fullbody", main_tag="clothed",
-            fullbody_state="clothed", fullbody_cnn_target="clothed")
-        database.confirm_normal_crop_classification(int(fullbody_row["id"]))
+            fullbody_state="clothed")
+        database.ensure_active_detection_crop(int(fullbody_row["detection_id"]))
+        database.confirm_normal_crop_human_tags(int(fullbody_row["id"]))
 
-    studio_db = root / "studio" / "studio.sqlite3"
-    studio_db.parent.mkdir(parents=True, exist_ok=True)
     studio_root = root / "studio"
+    studio_config = StudioConfig.for_acceptance(studio_root)
+    studio_config.ensure_directories()
+    studio_db = studio_config.database_path
     shutil.copytree(project_root / "TrainingDatasetStudio" / "contracts",
                     studio_root / "contracts",
                     dirs_exist_ok=True)

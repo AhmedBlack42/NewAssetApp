@@ -8,7 +8,7 @@ Future scope:
 
 - Detect an already-installed WinRAR or `rar.exe`.
 - Create RAR archives only through a legitimate external writer.
-- Preserve a genuine 4,000,000,000-byte minimum package size.
+- Require a genuine, validated RAR archive of at least 500,000,000 bytes (500 MB decimal).
 - Never pad or duplicate data.
 - Verify archive integrity and file hashes.
 - Do not install RAR tools without approval.

@@ -29,6 +29,13 @@ def main() -> int:
     logging.basicConfig(filename=config.log_dir / "studio.log", level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s %(message)s")
     logger = logging.getLogger("training_dataset_studio")
+    diagnostics = config.startup_diagnostics()
+    logger.info(
+        "Startup identity=%s root=%s python=%s database=%s data_dir=%s training_source=%s",
+        diagnostics["application"], diagnostics["project_root"],
+        diagnostics["python_executable"], diagnostics["database"],
+        diagnostics["data_dir"], diagnostics["training_source"],
+    )
     store = StudioStore(config.database_path)
     store.initialize()
     app = QApplication(sys.argv)

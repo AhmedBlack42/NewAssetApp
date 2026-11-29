@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "taxonomy_source": "data/tags/fullbody_tags.json",
   "output_categories": [
     "fullbody",
@@ -15,9 +15,7 @@
       "lingerie"
     ],
     "nude_states": [
-      "topless",
       "bare",
-      "bottomless",
       "shower"
     ],
     "costume_states": [
@@ -40,11 +38,9 @@
     "topless": "fullbody_topless",
     "bottomless": "fullbody_bottomless"
   },
-  "supported_compositions": {
-    "clothed|topless": "clothed_topless",
-    "clothed|bottomless": "clothed_bottomless",
-    "bikini|bottomless": "bikini_bottomless"
-  },
+  "human_submain_tags": ["topless", "bottomless", "bra", "panty"],
+  "human_submain_compatibility": "Every verified Fullbody main tag may be combined with every human sub-main tag.",
+  "legacy_state_compositions_are_readable": true,
   "supported_subtags": ["slut", "conservative", "whore", "u_whore", "park"],
   "subtag_crosswalk": {
     "conservative": {
@@ -66,7 +62,7 @@
   "automatic_state_from_asset_cnn": false,
   "automatic_main_tag_from_legacy_yolo_fullbody_classes": false,
   "human_review_required": true,
-  "filename_pattern": "<verified main_state composition>[-<subtag1>,<subtag2>]<positive sequence number>.webp",
+  "filename_pattern": "<verified main>[_<sub-main1>,<sub-main2>][-<subtag1>,<subtag2>]<positive sequence number>.webp",
   "filenames": {
     "normal_example": "shower1.webp",
     "topless_example": "clothed_topless1.webp",

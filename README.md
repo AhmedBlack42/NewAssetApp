@@ -1,85 +1,176 @@
 # NewAssetApp
 
-Independent desktop application for image asset detection, review, and production.
-Girl Packer is a read-only reference and is not imported by this project.
+NewAssetApp is a Windows desktop application for scanning image folders,
+reviewing AI detections and bounding boxes, preparing human-confirmed crops,
+and exporting user-facing assets or training-data bundles.
 
-## Setup and launch
+It consists of two related but independent applications:
 
-Install Python 3.11 x64 first. Then use the CPU-only PyTorch build selected for
-the observed NVIDIA driver/hardware:
+- **NewAssetApp** processes source media and owns Normal Processing,
+  Professional Review, the NewAssetApp SQLite database, and local exports.
+- **TrainingDatasetStudio** independently imports training bundles, manages
+  datasets and model-specific readiness, prepares packages, authorizes training,
+  and records training runs.
+
+Legacy Girl Packer is a read-only historical reference. It is not part of the
+active application architecture and must not be modified.
+
+## Main capabilities
+
+- Recursive source-image scanning and content-hash indexing.
+- YOLO detection and bounded human review of bounding boxes and classes.
+- Normal Processing for main categories, crops, tags, confirmation, and exports.
+- Professional Review for YOLO detections and bounding-box correction only.
+- Independent task-review handoff for CNN model targets.
+- Immutable Studio training-bundle export.
+- Independent TrainingDatasetStudio import, dataset lifecycle, and package workflows.
+
+## Architecture
+
+NewAssetApp uses a PySide6 desktop UI, SQLite migrations, a scanner/analysis
+worker pipeline, and optional local ML checkpoints. Production media and data
+remain on the local machine.
+
+TrainingDatasetStudio has its own entry point, virtual environment, SQLite
+database, storage directories, contracts, registries, and output tree. It does
+not modify NewAssetApp's production database or source media; NewAssetApp bundles
+are imported as immutable Studio inputs.
+
+See [architecture](docs/ARCHITECTURE.md) for boundaries and storage details.
+
+## Supported environment
+
+- Windows.
+- Python 3.11 x64 is the repository's declared application environment.
+- PySide6 desktop UI.
+- The dependency versions are declared in `requirements.txt`.
+- Local model checkpoints are required for the corresponding analysis features.
+
+The repository has not been validated against an alternate Python version.
+
+## Installation
+
+From the repository root in PowerShell:
 
 ```powershell
-cd 'F:\My Tools\New folder\NewAssetApp'
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-python -m pip install torch==2.0.1 torchvision==0.15.2 --index-url https://download.pytorch.org/whl/cpu
 python -m pip install -r requirements.txt
-python model_setup.py copy yolo --source '..\Girl Packer1\ai\models\best.pt'
-python model_setup.py copy asset_classifier --source '..\Girl Packer1\ai\models\asset_classifier.pth'
-python model_setup.py download birefnet_general
-python model_setup.py download birefnet_portrait
-python model_setup.py download realesrgan_x2plus
-python model_setup.py verify
-python main.py
 ```
 
-All Python dependencies are consolidated in `requirements.txt`. The PyTorch command
-uses the official CPU wheel index. YOLO and Asset CNN checkpoints are project-owned
-files with no verified public download; model_setup copies them from explicit local
-paths and verifies their recorded sizes and SHA-256 hashes. BiRefNet and Real-ESRGAN
-are optional model assets installed separately under this app's `models/` directory.
+The repository's CPU PyTorch pins are already included in `requirements.txt`.
+Do not install or update dependencies for documentation-only changes.
 
-## Current application status
+## Launch NewAssetApp
 
-Implemented and covered by the current test suite: launcher, configuration/logging,
-versioned SQLite migrations, recursive folder scan with content hashes, the
-Normal Processing and Professional Review workspaces, manual detections/proposals,
-YOLO bbox review and class correction, independent CNN task review records,
-YOLO/Studio handoff, and dataset/Studio packaging workflows.
+```powershell
+.\run_app.ps1
+```
 
-The implementation status is mixed rather than complete for every advertised UI
-area. Use [the authoritative current status report](reports/CURRENT_PROJECT_STATUS.md)
-for verified, partial, broken, blocked, and unverified features.
+or:
 
-Actual GUI product maturity must not be inferred from unit tests alone. In the
-latest live inspection, NewAssetApp opened at 1366x768 and showed working
-Professional Review navigation, but automated screenshot capture returned
-accessibility text without an image. No visual acceptance claim is made.
+```bat
+run_app.bat
+```
 
-The database, logs, user-facing outputs, and Studio training-source bundles are
-kept separately under `data/`, `logs/`, `output/`, and `training_source/`.
-Original images are read-only.
+The application entry point is `main.py`. The launcher uses the repository
+`.venv` and verifies the dedicated interpreter.
 
-## AI and review boundary
+## Launch TrainingDatasetStudio
 
-The app loads the copied local checkpoints when the user selects **Analyze new /
-changed**. The active YOLO policy retains all 32 original IDs for provenance and
-uses approved image-region classes. A raw `person` prediction becomes a human-review
-proposal in **Others** with `asset_type=person`; its box is a person-region ROI for
-future corruption-state CNN training, not a Fullbody classification. No corruption
-state is inferred until a reviewer explicitly assigns one. Legacy Fullbody,
-location, and `action_event` classes are excluded. Asset CNN predictions and
-confidence remain visible review evidence. Fullbody main tag, normal / topless /
-bottomless state, category, and final tag require a human decision.
-Uncertain findings remain review proposals or go to `others`.
+```powershell
+cd .\TrainingDatasetStudio
+.\run_app.ps1
+```
 
-Use **Prepare Training Dataset** to choose YOLO, Asset CNN, or future Clothing CNN
-exports, select all reviewed records or a source folder, choose split percentages
-and seed, and reuse or reset the source-hash split assignments. Each export is a
-unique Colab-ready ZIP with class map, manifest, README and report. Rejections and
-unreviewed predictions do not become labels. The Clothing CNN export is a data
-preparation format only; no dedicated model is trained.
+or:
 
-Use **Export Studio source** to create a separate immutable import bundle from
-current, human-confirmed, eligible training records. It copies each source image
-once by hash and stores source-pixel boxes, task-specific model/registry identity,
-original detector geometry, correction lineage, and reviewable exclusions in the
-v4 manifest. It does not reuse ordinary exports, create dataset splits, or train a
-model.
+```bat
+TrainingDatasetStudio\run_app.bat
+```
 
-See [CURRENT_PROJECT_STATUS.md](reports/CURRENT_PROJECT_STATUS.md),
-`reports/PHASE2_CLASSIFICATION_AND_TRAINING_ARCHITECTURE.md`,
-`reports/CLOTHING_CNN_SPECIFICATION.md`, and
-`reports/GOOGLE_COLAB_DATASET_PACKAGE_README.md`. The sample folder is a growing
-source folder, not a fixed 44-image dataset.
+Studio has an independent `.venv` under `TrainingDatasetStudio/.venv`.
+
+## Model and checkpoint setup
+
+Use `model_setup.py` only for explicit, locally controlled model setup. Verify
+available commands before downloading or copying assets:
+
+```powershell
+python model_setup.py --help
+python model_setup.py verify
+```
+
+Model weights, user media, exports, databases, and Studio packages are local
+runtime artifacts. They must not be assumed to be redistributable.
+
+## Testing
+
+Most tests use unittest. A focused smoke or GUI acceptance command should be
+run only in a disposable environment:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest tests.test_gui_acceptance_runner -v
+.\.venv\Scripts\python.exe scripts\gui_acceptance\run_gui_acceptance.py --suite smoke --app both
+```
+
+The GUI runner uses `QWidget.grab()` and synthetic/offscreen Qt captures. It
+is not a live headed-Windows desktop acceptance test.
+
+Do not run migrations or tests against production databases or user media.
+Do not train models or run destructive tests without explicit authorization.
+
+## Data, storage, and backups
+
+NewAssetApp stores runtime data under `data/`, `logs/`, `output/`, and
+`training_source/` by default. TrainingDatasetStudio uses
+`TrainingDatasetStudio/data/`, `storage/`, `outputs/`, and `logs/`.
+
+Back up media and databases deliberately. Never commit runtime databases,
+private source collections, generated crops, exports, or model weights unless
+the owner has reviewed a separate legal and storage decision.
+
+## Current limitations
+
+- Production dataset readiness is not comprehensively certified.
+- Lifecycle checks have used disposable fixtures and do not prove a production
+  dataset is ready.
+- No real model training was completed as part of the latest lifecycle verification.
+- Folder export remains folder-only until a genuine RAR is created and validated;
+  the installed writer alone does not make a staged folder RAR-ready.
+- The latest legitimate package was approximately 919 KB, below the 500,000,000-byte
+  (500 MB decimal) minimum for a real, validated RAR archive. No padding or duplicate
+  data is used to meet that requirement.
+- Real headed-desktop GUI acceptance is incomplete.
+- Existing offscreen screenshots are not evidence of live desktop usability.
+- Shared-training resume is not implemented.
+- Studio activation does not replace or modify production application assets.
+
+See [CURRENT_PROJECT_STATUS.md](reports/CURRENT_PROJECT_STATUS.md) and
+[TRAINING_DATA_LIFECYCLE_CONTINUATION.md](reports/TRAINING_DATA_LIFECYCLE_CONTINUATION.md)
+for the evidence behind the current status.
+
+## Documentation
+
+- [NewAssetApp responsibilities](app/README.md)
+- [TrainingDatasetStudio](TrainingDatasetStudio/README.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Development](docs/DEVELOPMENT.md)
+- [Data and storage](docs/DATA_AND_STORAGE.md)
+- [Model and dataset workflow](docs/MODEL_AND_DATASET_WORKFLOW.md)
+- [Security](SECURITY.md)
+- [Contributing](CONTRIBUTING.md)
+
+## Development status
+
+This is a stabilizing local desktop project with substantial implementation,
+focused disposable-fixture tests, and partial GUI verification. It is not
+presented as a certified production or public model-training platform.
+
+## Security and privacy
+
+Source images and training data may contain sensitive or personal content.
+Databases contain paths and derived metadata. Model checkpoints may be
+proprietary. Do not publish runtime files, logs, screenshots, or private
+datasets accidentally. Report vulnerabilities according to [SECURITY.md](SECURITY.md).

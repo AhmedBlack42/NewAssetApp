@@ -10,7 +10,10 @@ with _REGISTRY_PATH.open("r", encoding="utf-8") as _registry_file:
     TASK_ELIGIBILITY = json.load(_registry_file)
 
 
-BODY_IMAGE_REGIONS = frozenset({"face", "boobs", "ass", "pussy", "legs"})
+BODY_IMAGE_REGIONS = frozenset(
+    region for region, tasks in TASK_ELIGIBILITY["tasks"].items()
+    if "body_images" in tasks
+)
 AROUSAL_REGIONS = frozenset({"person", "face", "boobs", "ass", "pussy", "legs"})
 CORRUPTION_REGIONS = frozenset({
     "person", "portrait_frame", "face", "boobs", "ass", "pussy", "legs",
@@ -65,6 +68,14 @@ def arousal_eligible(region: str | None, *, confirmed_portrait: str | None = Non
 
 def shared_head_eligible(head: str, region: str | None, *, confirmed_portrait: str | None = None) -> bool:
     del confirmed_portrait
+    name = (region or "").strip().casefold()
+    if head == "arousal" and name.startswith("clothing_"):
+        return True
+    if head == "arousal" and name in {
+        "bra","dress","footwear","lingerie","outerwear","pants","panty","shirt",
+        "shorts","skirt","socks","top","clothing",
+    }:
+        return True
     return head in required_tasks(region)
 
 

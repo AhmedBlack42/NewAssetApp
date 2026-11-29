@@ -6,12 +6,14 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from PIL import Image
 
 from app.core.database import Database
 from app.core.scanner import scan_folder
 from app.core.training_source_exporter import export_training_source_bundle
+from normal_crop_test_support import register_successful_normal_export
 
 
 class TrainingSourceExporterTests(unittest.TestCase):
@@ -97,16 +99,20 @@ class TrainingSourceExporterTests(unittest.TestCase):
             class_id=1, class_name="face", confidence=.91,
             bbox_xyxy=[8, 9, 75, 72])
         normal_proposal_id = int(normal_detection["proposal_id"])
-        self.database.save_normal_crop_choice(normal_proposal_id, "body_images", "face", main_tag="face")
-        self.database.confirm_normal_crop_classification(normal_proposal_id)
+        self.database.save_normal_crop_choice(normal_proposal_id, "body_images", "face", main_tag="face",
+                                               corruption_cnn_target="conservative")
+        self.database.ensure_active_detection_crop(int(normal_detection["detection_id"]))
+        self.database.confirm_normal_crop_human_tags(normal_proposal_id)
 
         normal_pussy = self.database.record_yolo_detection(
             self.source["id"], model_id="legacy_yolo", model_digest="model-sha",
             class_id=5, class_name="pussy", confidence=.88,
             bbox_xyxy=[15, 10, 65, 70])
         pussy_proposal_id = int(normal_pussy["proposal_id"])
-        self.database.save_normal_crop_choice(pussy_proposal_id, "body_images", "pussy", main_tag="pussy")
-        self.database.confirm_normal_crop_classification(pussy_proposal_id)
+        self.database.save_normal_crop_choice(pussy_proposal_id, "body_images", "pussy", main_tag="pussy",
+                                               corruption_cnn_target="conservative")
+        self.database.ensure_active_detection_crop(int(normal_pussy["detection_id"]))
+        self.database.confirm_normal_crop_human_tags(pussy_proposal_id)
 
         normal_body = self.database.record_yolo_detection(
             self.source["id"], model_id="legacy_yolo", model_digest="model-sha",
@@ -114,9 +120,13 @@ class TrainingSourceExporterTests(unittest.TestCase):
             bbox_xyxy=[20, 12, 70, 74])
         self.database.save_normal_crop_choice(
             normal_body["proposal_id"], "body_images", "boobs", main_tag="boobs",
-            subtags=["cum"], body_images_cnn_target="bodypart_cum")
+            subtags=["cum"], body_images_cnn_target="bodypart_cum",
+            corruption_cnn_target="conservative")
+        self.database.ensure_active_detection_crop(int(normal_body["detection_id"]))
+        self.database.confirm_normal_crop_human_tags(normal_body["proposal_id"])
+        register_successful_normal_export(self.database, normal_body["proposal_id"])
         normal_body_ids = self.database.confirm_normal_crop_classification(normal_body["proposal_id"])
-        self.assertEqual(len(normal_body_ids), 1)
+        self.assertEqual(len(normal_body_ids), 2)
 
         excluded_proposal_id = self.database.create_manual_proposal(self.source["id"])
         with self.database.connect() as connection:
@@ -139,7 +149,7 @@ class TrainingSourceExporterTests(unittest.TestCase):
         accepted = manifest["records"]
         excluded = manifest["excluded_records"]
         self.assertEqual(manifest["schema_version"], 4)
-        self.assertEqual(len(accepted), 2)
+        self.assertEqual(len(accepted), 3)
         self.assertEqual(len(excluded), 1)
 
         record = next(row for row in accepted if row["provenance"]["correction_events"])
@@ -211,12 +221,16 @@ class TrainingSourceExporterTests(unittest.TestCase):
         studio_store.initialize()
         importer = BundleImporter(studio_config, studio_store)
         imported = importer.import_bundle(bundle_dir)
-        self.assertEqual((imported["accepted"], imported["quarantined"]), (2, 1))
+        self.assertEqual((imported["accepted"], imported["quarantined"]), (3, 1))
         imported_rows = studio_store.list_records()
         self.assertTrue(all(row["source_project_id"] for row in imported_rows))
         for task in ("yolo_detection", "body_images_classification"):
             record = next(row for row in imported_rows
                           if row["task"] == task and row["status"] == "accepted")
+            if (task == "body_images_classification"
+                    and (not record["human_confirmed"] or not record["training_eligible"]
+                         or record["training_bundle_id"] is None)):
+                continue
             dataset_service = DatasetService(studio_store, studio_config.output_dir)
             dataset_id = dataset_service.create_dataset(
                 f"disposable {task}", task, record["registry_id"], record["registry_version"],
@@ -267,6 +281,178 @@ class TrainingSourceExporterTests(unittest.TestCase):
             row = connection.execute("SELECT id FROM training_examples WHERE proposal_id=?",
                                      (proposal_id,)).fetchone()
             return int(row["id"])
+
+    def test_default_handoff_preserves_grouping_and_excludes_pending_or_stale_targets(self):
+        yolo_registry = json.loads((Path(__file__).resolve().parents[1] /
+                                    "TrainingDatasetStudio/registries/yolo_detector_v1.json")
+                                   .read_text(encoding="utf-8"))
+        face_class = next(row for row in yolo_registry["classes"] if row["name"] == "face")
+        yolo_detection = self.database.record_yolo_detection(
+            self.source["id"], model_id="legacy_yolo", model_digest="model-sha",
+            class_id=1, class_name="face", confidence=.91, bbox_xyxy=[5, 4, 80, 75])
+        self.database.save_correction(
+            yolo_detection["proposal_id"],
+            {"category": "body_images", "main_tag": "face", "validity_state": "valid",
+             "bbox_xyxy": [10, 12, 60, 70],
+             "yolo_annotation_registry_id": yolo_registry["registry_id"],
+             "yolo_annotation_class_id": face_class["id"],
+             "yolo_annotation_class_name": face_class["name"]},
+            decision_type="corrected", final_state="confirmed",
+            target_yolo_training_eligible=True)
+
+        body = self.database.record_yolo_detection(
+            self.source["id"], model_id="legacy_yolo", model_digest="model-sha",
+            class_id=3, class_name="boobs", confidence=.9, bbox_xyxy=[20, 12, 70, 74])
+        group_id = self.database.create_photoshoot_group("Verified fixture shoot")
+        self.database.add_proposals_to_photoshoot(group_id, [int(body["proposal_id"])])
+        self.database.save_normal_crop_choice(
+            body["proposal_id"], "body_images", main_tag="boobs", subtags=["cum"],
+            corruption_cnn_target="conservative")
+        self.database.ensure_active_detection_crop(int(body["detection_id"]))
+        self.database.confirm_normal_crop_human_tags(body["proposal_id"])
+        register_successful_normal_export(self.database, body["proposal_id"])
+        self.database.confirm_normal_crop_classification(body["proposal_id"])
+        body_example_id = self._example_id(int(body["proposal_id"]))
+
+        pending = self.database.record_yolo_detection(
+            self.source["id"], model_id="legacy_yolo", model_digest="model-sha",
+            class_id=4, class_name="ass", confidence=.9, bbox_xyxy=[10, 8, 70, 70])
+        self.database.save_normal_crop_choice(
+            pending["proposal_id"], "body_images", main_tag="ass",
+            corruption_cnn_target="conservative")
+
+        stale = self.database.record_yolo_detection(
+            self.source["id"], model_id="legacy_yolo", model_digest="model-sha",
+            class_id=3, class_name="boobs", confidence=.9, bbox_xyxy=[20, 10, 70, 70])
+        self.database.save_normal_crop_choice(
+            stale["proposal_id"], "body_images", main_tag="boobs", subtags=["cum"],
+            corruption_cnn_target="conservative")
+        self.database.ensure_active_detection_crop(int(stale["detection_id"]))
+        self.database.confirm_normal_crop_human_tags(stale["proposal_id"])
+        register_successful_normal_export(self.database, stale["proposal_id"])
+        self.database.confirm_normal_crop_classification(stale["proposal_id"])
+        with self.database.connect() as connection:
+            stale_example_ids = {
+                int(row["id"]) for row in connection.execute(
+                    "SELECT id FROM training_examples WHERE proposal_id=?",
+                    (int(stale["proposal_id"]),))
+            }
+        self.database.save_correction(
+            stale["proposal_id"],
+            {"category": "body_images", "main_tag": "boobs", "subtags": ["cum"],
+             "validity_state": "valid", "bbox_xyxy": [22, 12, 68, 68],
+             "yolo_annotation_registry_id": yolo_registry["registry_id"],
+             "yolo_annotation_class_id": 3, "yolo_annotation_class_name": "boobs"},
+            decision_type="bbox_corrected", final_state="confirmed",
+            target_yolo_training_eligible=False)
+
+        source_bytes = self.image_path.read_bytes()
+        default_source_root = self.root / "NewAssetApp" / "training_source"
+        with patch("app.core.training_source_exporter.DEFAULT_TRAINING_SOURCE_ROOT",
+                   default_source_root):
+            exported = export_training_source_bundle(self.database)
+        bundle_dir = Path(exported["directory"])
+        self.assertEqual(bundle_dir.parent, default_source_root / "bundles")
+        manifest = json.loads(Path(exported["manifest"]).read_text(encoding="utf-8"))
+        accepted = manifest["records"]
+        self.assertEqual(manifest["schema_version"], 4)
+        body_record = next(row for row in accepted
+                           if row["task"] == "body_images_classification")
+        yolo_record = next(row for row in accepted
+                           if row["task"] == "yolo_detection")
+        body_membership = body_record["provenance"]["source_group_membership"]
+        self.assertEqual(body_membership["schema_version"], 1)
+        self.assertEqual(body_membership["status"], "verified")
+        self.assertEqual(body_membership["groups"],
+                         [{"group_id": str(group_id), "name": "Verified fixture shoot"}])
+        self.assertEqual(
+            body_record["annotation"]["body_images_target_mask"],
+            {"cum": {"target": True, "evaluated": True},
+             "accessory": {"target": None, "evaluated": False}},
+        )
+        self.assertEqual(
+            yolo_record["provenance"]["source_group_membership"],
+            {"schema_version": 1, "source": "newassetapp.photoshoot_memberships",
+             "status": "unknown", "groups": []},
+        )
+        accepted_ids = {row["record_id"] for row in accepted}
+        excluded_ids = {row["record_id"] for row in manifest["excluded_records"]}
+        self.assertIn(f"training_example:{body_example_id}", accepted_ids)
+        for stale_id in stale_example_ids:
+            self.assertNotIn(f"training_example:{stale_id}", accepted_ids | excluded_ids)
+        pending_ids = {
+            str(row.get("provenance", {}).get("source_snapshot_id", ""))
+            for row in accepted + manifest["excluded_records"]
+        }
+        self.assertFalse(any(f":proposal:{pending['proposal_id']}:" in value
+                             for value in pending_ids))
+        self.assertEqual(self.image_path.read_bytes(), source_bytes)
+
+        import jsonschema
+        contract = json.loads((Path(__file__).resolve().parents[1] /
+                               "TrainingDatasetStudio/contracts/newassetapp_import_v4.schema.json")
+                              .read_text(encoding="utf-8"))
+        jsonschema.validate(manifest, contract)
+        from TrainingDatasetStudio.studio.config import StudioConfig
+        from TrainingDatasetStudio.studio.gui import StudioWindow
+        from TrainingDatasetStudio.studio.importer import BundleImporter
+        from TrainingDatasetStudio.studio.store import StudioStore
+
+        studio_root = self.root / "NewAssetApp" / "TrainingDatasetStudio"
+        config = StudioConfig(root=studio_root)
+        config.ensure_directories()
+        shutil.copytree(Path(__file__).resolve().parents[1] /
+                        "TrainingDatasetStudio" / "contracts",
+                        config.contract_dir, dirs_exist_ok=True)
+        store = StudioStore(config.database_path)
+        store.initialize()
+        self.assertNotEqual(self.database.path.resolve(), store.path.resolve())
+
+        class StatusLabel:
+            text = ""
+
+            def setText(self, value):
+                self.text = value
+
+        class AutoImportHarness:
+            _auto_import_pending_bundles = StudioWindow._auto_import_pending_bundles
+
+            def __init__(self):
+                self.config = config
+                self.importer = BundleImporter(config, store)
+                self.staging_status = StatusLabel()
+
+            def refresh_records(self):
+                pass
+
+            def refresh_datasets(self):
+                pass
+
+            def refresh_import_status(self):
+                pass
+
+        window = AutoImportHarness()
+        window._auto_import_pending_bundles()
+        imported_rows = store.list_records()
+        self.assertEqual(len(imported_rows), len(accepted))
+        imported_body = next(row for row in imported_rows
+                             if row["task"] == "body_images_classification")
+        imported_yolo = next(row for row in imported_rows
+                             if row["task"] == "yolo_detection")
+        self.assertEqual(imported_body["original"]["provenance"]["source_group_membership"],
+                         body_membership)
+        self.assertEqual(imported_yolo["original"]["provenance"]["source_group_membership"]["status"],
+                         "unknown")
+        self.assertEqual(imported_body["annotation"]["body_images_target_mask"],
+                         body_record["annotation"]["body_images_target_mask"])
+        self.assertIn("accepted", window.staging_status.text)
+
+        window._auto_import_pending_bundles()
+        with store.connect() as connection:
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM bundles").fetchone()[0], 1)
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM records").fetchone()[0],
+                             len(accepted))
+        self.assertEqual(self.image_path.read_bytes(), source_bytes)
 
 
 if __name__ == "__main__":

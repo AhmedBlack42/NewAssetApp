@@ -25,7 +25,7 @@ class StructuredTaxonomyTests(unittest.TestCase):
         self.assertEqual(parsed["subtags"], ["cum", "bb"])
         self.assertTrue(parsed["source_metadata_only"])
         self.assertEqual(REGISTRY_ID, "newassetapp_structured_classification")
-        self.assertEqual(REGISTRY_VERSION, "1.0.0")
+        self.assertEqual(REGISTRY_VERSION, "1.1.0")
 
     def test_exact_body_pairs_and_unknown_values_are_rejected(self):
         validate_record("body_images", {"main_tag": "boobs", "subtags": ["cum"], "validity_state": "valid"})
@@ -38,6 +38,38 @@ class StructuredTaxonomyTests(unittest.TestCase):
             validate_record("body_images", {"main_tag": "boobs", "subtags": ["ultimate_whore"]})
         with self.assertRaises(ValueError):
             validate_record("body_images", {"main_tag": "unknown", "subtags": []})
+
+    def test_approved_fullbody_mains_accept_each_human_submain_tag(self):
+        tags = json.loads((ROOT / "data" / "tags" / "fullbody_tags.json").read_text(encoding="utf-8"))
+        main_tags = {
+            entry["serialized_value"] for entry in tags["entries"]
+            if entry.get("tag_type") == "main" and entry.get("selectable")
+            and not entry.get("requires_review")
+        }
+        self.assertTrue(main_tags)
+        for main_tag in main_tags:
+            for submain_tag in ("topless", "bottomless", "bra", "panty"):
+                with self.subTest(main_tag=main_tag, submain_tag=submain_tag):
+                    validate_record("fullbody", {
+                        "main_tag": main_tag,
+                        "subtags": [submain_tag],
+                        "validity_state": "valid",
+                    })
+
+    def test_configured_body_image_accessory_pairs_are_accepted_by_validator(self):
+        configured_pairs = {
+            "boobs": ("pasties", "nc"),
+            "pussy": ("pp", "pw", "pc"),
+            "ass": ("bp",),
+        }
+        for main_tag, subtags in configured_pairs.items():
+            for subtag in subtags:
+                with self.subTest(main_tag=main_tag, subtag=subtag):
+                    validate_record("body_images", {
+                        "main_tag": main_tag,
+                        "subtags": [subtag],
+                        "validity_state": "valid",
+                    })
 
     def test_legacy_fullbody_mapping_is_advisory_and_nude_is_ambiguous(self):
         identity = {"model_id": "asset_cnn", "checkpoint_digest": "eb1251dade9293098e327f3e708bf92f0c5fc09c272c6cddb0f4f04f210ae6d2"}
@@ -56,7 +88,7 @@ class StructuredTaxonomyTests(unittest.TestCase):
     def test_location_suggestions_require_verified_model_identity_and_are_not_aliases(self):
         suggestion = location_candidates("location_bar", model_id="legacy_yolo", class_id=16,
                                           checkpoint_digest=LEGACY_YOLO_DIGEST)
-        self.assertEqual(suggestion, ["bar", "coffee_shop", "mall"])
+        self.assertEqual(suggestion, ["bar", "coffee_shop"])
         self.assertEqual(location_candidates("location_park", model_id="legacy_yolo", class_id=17,
                                              checkpoint_digest=LEGACY_YOLO_DIGEST), [])
         self.assertEqual(location_candidates("location_beach", registry_id="newassetapp_yolo_detector_v1"),
@@ -113,6 +145,54 @@ class StructuredTaxonomyTests(unittest.TestCase):
                 self.assertIsNone(rolled_back.execute("SELECT name FROM sqlite_master WHERE name='structured_classifications'").fetchone())
             finally:
                 rolled_back.close()
+    def test_schema_27_missing_location_state_is_forward_repaired_by_schema_28(self):
+        with tempfile.TemporaryDirectory(prefix="schema28_") as temporary:
+            path = Path(temporary) / "ledger27_missing_column.sqlite3"
+            connection = sqlite3.connect(path)
+            connection.execute(
+                "CREATE TABLE schema_migrations("
+                "version INTEGER PRIMARY KEY, "
+                "applied_at TEXT DEFAULT CURRENT_TIMESTAMP)"
+            )
+            for version in range(1, 28):
+                connection.executescript(
+                    "BEGIN IMMEDIATE;\n" + MIGRATIONS[version]
+                    + f"\nINSERT INTO schema_migrations(version) "
+                    f"VALUES ({version});\nCOMMIT;"
+                )
+            connection.execute(
+                "ALTER TABLE normal_crop_choices "
+                "DROP COLUMN location_selection_state"
+            )
+            connection.commit()
+            connection.close()
+
+            database = Database(path)
+            database.initialize()
+            database.initialize()
+
+            reopened = sqlite3.connect(path)
+            try:
+                self.assertEqual(
+                    reopened.execute(
+                        "SELECT MAX(version) FROM schema_migrations"
+                    ).fetchone()[0],
+                    28,
+                )
+                columns = {
+                    row[1]
+                    for row in reopened.execute(
+                        "PRAGMA table_info(normal_crop_choices)"
+                    )
+                }
+                self.assertIn("location_selection_state", columns)
+                self.assertIn(
+                    reopened.execute("PRAGMA integrity_check").fetchone()[0],
+                    {"ok"},
+                )
+                self.assertEqual(database.normal_crop_records(), [])
+            finally:
+                reopened.close()
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QRectF, Signal, QUrl
+from PySide6.QtCore import Qt, QRectF, Signal, QUrl, QTimer
 from PySide6.QtGui import QColor, QBrush, QPen, QPixmap, QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
@@ -17,6 +17,8 @@ from PySide6.QtWidgets import (
     QTextEdit, QVBoxLayout, QWidget,
 )
 
+from .archive import validate_colab_rar
+from .canonical_sources import CanonicalSourceService
 from .config import StudioConfig
 from .datasets import DatasetError, DatasetService
 from .importer import BundleImporter
@@ -211,6 +213,11 @@ class StudioWindow(QMainWindow):
         self.refresh_artifacts()
         self.refresh_import_status()
         self.refresh_history()
+        self._handoff_poll = QTimer(self)
+        self._handoff_poll.setInterval(5000)
+        self._handoff_poll.timeout.connect(self._auto_import_pending_bundles)
+        self._handoff_poll.start()
+        QTimer.singleShot(500, self._auto_import_pending_bundles)
 
     def _review_page(self):
         page = QWidget(); outer = QVBoxLayout(page)
@@ -348,10 +355,13 @@ class StudioWindow(QMainWindow):
         self.readiness_summary = QLabel("CNN readiness has not been evaluated.")
         self.readiness_summary.setWordWrap(True)
         layout.addWidget(self.readiness_summary)
-        self.readiness_table = QTableWidget(0, 8)
+        self.readiness_blockers = QLabel("Blockers appear after exact-version validation.")
+        self.readiness_blockers.setWordWrap(True)
+        layout.addWidget(self.readiness_blockers)
+        self.readiness_table = QTableWidget(0, 10)
         self.readiness_table.setHorizontalHeaderLabels(
             ["Head", "Class/Outcome", "Crop records", "Unique sources",
-             "Train", "Validation", "Test", "Status"])
+             "Train", "Validation", "Test", "Pending", "Invalid", "Status"])
         self.readiness_table.horizontalHeader().setStretchLastSection(True)
         layout.addWidget(self.readiness_table)
         self.validation_table = QTableWidget(0, 7)
@@ -402,6 +412,8 @@ class StudioWindow(QMainWindow):
                 str(entry["train_source_groups"]),
                 str(entry["validation_source_groups"]),
                 str(entry["test_source_groups"]),
+                str(entry["pending_unreviewed"]),
+                str(entry["invalid_rejected"]),
                 entry["status"].replace("_", " ").title(),
             )
             for column, value in enumerate(values):
@@ -410,13 +422,30 @@ class StudioWindow(QMainWindow):
             f"Model readiness: {report['model_status'].replace('_',' ').title()} · "
             "Positive/negative Body Images outcomes are independent."
         )
+        exact_blockers = []
+        for version in versions:
+            try:
+                exact = self.datasets.version_readiness_report(int(version["id"]))
+                if exact["blockers"]:
+                    exact_blockers.append(
+                        f"v{version['version_number']}: " + "; ".join(exact["blockers"])
+                    )
+            except Exception as error:
+                exact_blockers.append(
+                    f"v{version['version_number']}: readiness unavailable ({error})"
+                )
+        self.readiness_blockers.setText(
+            "\n".join(exact_blockers) if exact_blockers
+            else "No exact-version readiness blockers found."
+        )
 
     def _packages_page(self):
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.addWidget(QLabel("COLAB PACKAGES"))
-        self.packages_table = QTableWidget(0, 4)
-        self.packages_table.setHorizontalHeaderLabels(["Package", "Type", "Size", "Modified"])
+        self.packages_table = QTableWidget(0, 5)
+        self.packages_table.setHorizontalHeaderLabels(
+            ["Package", "Type", "RAR status", "Size", "Modified"])
         self.packages_table.horizontalHeader().setStretchLastSection(True)
         layout.addWidget(self.packages_table, 1)
         refresh = QPushButton("Refresh packages")
@@ -433,7 +462,19 @@ class StudioWindow(QMainWindow):
         for row, path in enumerate(packages):
             size = sum(file.stat().st_size for file in path.rglob("*") if file.is_file())
             package_type = "Shared CNN" if (path / "shared_dataset.json").is_file() else "Dataset package"
-            values = (path.name, package_type, f"{size:,}", datetime.fromtimestamp(path.stat().st_mtime).isoformat(timespec="seconds"))
+            archive_path = path.with_name(path.name + ".rar")
+            if archive_path.is_file():
+                result = validate_colab_rar(path, archive_path)
+                if result["status"] == "ready":
+                    rar_status = (f"RAR ready · 500 MB / {result['minimum_rar_bytes']:,}-byte minimum · "
+                                  f"actual {result['archive_size']:,} bytes")
+                else:
+                    rar_status = f"RAR blocked · {result['reason']}"
+            else:
+                rar_status = ("Folder staged · RAR blocked; no validated .rar archive "
+                              "(500 MB / 500,000,000-byte minimum)")
+            values = (path.name, package_type, rar_status, f"{size:,}",
+                      datetime.fromtimestamp(path.stat().st_mtime).isoformat(timespec="seconds"))
             for column, text in enumerate(values):
                 self.packages_table.setItem(row, column, QTableWidgetItem(str(text)))
 
@@ -467,9 +508,13 @@ class StudioWindow(QMainWindow):
     def _import_activation_page(self):
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.addWidget(QLabel("IMPORT / STAGING"))
+        tabs = QTabWidget()
+        bundle_page = QWidget()
+        bundle_layout = QVBoxLayout(bundle_page)
+        bundle_layout.addWidget(QLabel("IMMUTABLE BUNDLE IMPORT"))
         row = QHBoxLayout()
         self.staging_bundle_path = QLineEdit()
+        self.staging_bundle_path.setText(str(self.config.training_source_dir.resolve() / "bundles"))
         self.staging_bundle_path.setPlaceholderText("Select a NewAssetApp handoff bundle")
         browse = QPushButton("Browse bundle")
         browse.clicked.connect(self._choose_staging_bundle)
@@ -478,20 +523,156 @@ class StudioWindow(QMainWindow):
         row.addWidget(self.staging_bundle_path, 1)
         row.addWidget(browse)
         row.addWidget(self.staging_import_button)
-        layout.addLayout(row)
+        bundle_layout.addLayout(row)
         self.staging_status = QLabel("No bundle staged.")
         self.staging_status.setWordWrap(True)
-        layout.addWidget(self.staging_status)
-        self.staging_table = QTableWidget(0, 4)
-        self.staging_table.setHorizontalHeaderLabels(["Bundle", "Imported", "Accepted", "Source"])
+        bundle_layout.addWidget(self.staging_status)
+        self.staging_table = QTableWidget(0, 7)
+        self.staging_table.setHorizontalHeaderLabels(
+            ["Bundle", "Imported", "Accepted", "Warning", "Quarantined", "Rejected", "Source"])
         self.staging_table.horizontalHeader().setStretchLastSection(True)
-        layout.addWidget(self.staging_table, 1)
+        bundle_layout.addWidget(self.staging_table, 1)
+        tabs.addTab(bundle_page, "Bundles")
+        tabs.addTab(self._canonical_import_page(), "Canonical datasets")
+        layout.addWidget(QLabel("IMPORT / STAGING"))
+        layout.addWidget(tabs, 1)
         return page
+
+    def _canonical_import_page(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.addWidget(QLabel(
+            "Canonical source versions are validated and copied into Studio-owned storage. "
+            "Import does not confirm labels or make a dataset training-ready."
+        ))
+        row = QHBoxLayout()
+        self.canonical_source_path = QLineEdit(str(self.config.training_source_dir.resolve()))
+        self.canonical_source_path.setPlaceholderText("training_source or another canonical dataset folder")
+        browse = QPushButton("Browse source")
+        browse.clicked.connect(self._choose_canonical_source)
+        scan = QPushButton("Scan source")
+        scan.clicked.connect(self._scan_canonical_sources)
+        row.addWidget(self.canonical_source_path, 1)
+        row.addWidget(browse)
+        row.addWidget(scan)
+        layout.addLayout(row)
+        self.canonical_source_status = QLabel("Select a source root and scan canonical versions.")
+        self.canonical_source_status.setWordWrap(True)
+        layout.addWidget(self.canonical_source_status)
+        self.canonical_sources_table = QTableWidget(0, 10)
+        self.canonical_sources_table.setHorizontalHeaderLabels([
+            "Dataset", "Kind", "Model / Head", "Registry", "Registry version",
+            "Samples", "Eligible", "Pending", "Unresolved", "Ready",
+        ])
+        self.canonical_sources_table.setSelectionBehavior(
+            QAbstractItemView.SelectionBehavior.SelectRows)
+        self.canonical_sources_table.setSelectionMode(
+            QAbstractItemView.SelectionMode.SingleSelection)
+        self.canonical_sources_table.horizontalHeader().setStretchLastSection(True)
+        layout.addWidget(self.canonical_sources_table, 1)
+        self.canonical_import_button = QPushButton("Import selected version into Studio")
+        self.canonical_import_button.clicked.connect(self._import_selected_canonical_source)
+        layout.addWidget(self.canonical_import_button)
+        return page
+
+    def _choose_canonical_source(self):
+        current = self.canonical_source_path.text().strip() or str(self.config.training_source_dir)
+        path = QFileDialog.getExistingDirectory(self, "Choose canonical source root", current)
+        if path:
+            self.canonical_source_path.setText(path)
+            self._scan_canonical_sources()
+
+    def _scan_canonical_sources(self):
+        source_root = self.canonical_source_path.text().strip()
+        if not source_root:
+            self.canonical_source_status.setText("Choose a canonical source folder first.")
+            return
+        try:
+            datasets = CanonicalSourceService(self.config, self.store).scan(source_root)
+        except Exception as error:
+            logger.exception("Canonical source scan failed: %s", source_root)
+            self.canonical_source_status.setText(f"Canonical source scan failed: {error}")
+            self.canonical_sources_table.setRowCount(0)
+            return
+        self.canonical_sources_table.setRowCount(len(datasets))
+        for row_index, dataset in enumerate(datasets):
+            values = (
+                f"{dataset['dataset_id']} / {dataset['version']}",
+                dataset["kind"],
+                f"{dataset.get('model_id') or ''}"
+                + (f" / {dataset['head_id']}" if dataset.get("head_id") else ""),
+                dataset.get("registry_id") or "",
+                dataset.get("registry_version") or "",
+                dataset["sample_count"], dataset["eligible_count"],
+                dataset["pending_count"], dataset["unresolved_count"],
+                "Yes" if dataset["training_ready"] else "No",
+            )
+            for column, value in enumerate(values):
+                item = QTableWidgetItem(str(value))
+                if column == 0:
+                    item.setData(Qt.ItemDataRole.UserRole, dataset["path"])
+                self.canonical_sources_table.setItem(row_index, column, item)
+        self.canonical_source_status.setText(
+            f"Found {len(datasets)} verified canonical dataset version(s) under {source_root}. "
+            "Training readiness is shown separately and is not changed by import."
+        )
+
+    def _import_selected_canonical_source(self):
+        row = self.canonical_sources_table.currentRow()
+        item = self.canonical_sources_table.item(row, 0) if row >= 0 else None
+        source_path = item.data(Qt.ItemDataRole.UserRole) if item else None
+        if not source_path:
+            self.canonical_source_status.setText("Select a canonical dataset version to import.")
+            return
+        try:
+            result = CanonicalSourceService(self.config, self.store).import_dataset(source_path)
+        except Exception as error:
+            logger.exception("Canonical dataset import failed: %s", source_path)
+            QMessageBox.critical(self, "Canonical import failed", str(error))
+            self.canonical_source_status.setText(f"Import failed: {error}")
+            return
+        disposition = "already imported" if result["duplicate"] else "copied and verified"
+        self.canonical_source_status.setText(
+            f"{result['dataset_id']} {result['version']} {disposition} into "
+            f"{result['studio_path']}. Eligibility remains {result['eligible_count']} / "
+            f"{result['sample_count']}."
+        )
 
     def _choose_staging_bundle(self):
         path = QFileDialog.getExistingDirectory(self, "Choose NewAssetApp bundle", str(self.config.root.parent))
         if path:
             self.staging_bundle_path.setText(path)
+
+    def _auto_import_pending_bundles(self):
+        candidates = (
+            self.config.root.parent / "training_source" / "bundles",
+            self.config.root / "training_source" / "bundles",
+        )
+        results = []
+        for source_root in dict.fromkeys(candidates):
+            if not source_root.is_dir():
+                continue
+            for bundle_dir in sorted(
+                    (path for path in source_root.iterdir() if path.is_dir()),
+                    key=lambda path: path.name):
+                try:
+                    result = self.importer.import_bundle(bundle_dir)
+                except Exception as error:
+                    logger.exception("Automatic bundle import failed: %s", bundle_dir)
+                    results.append(f"{bundle_dir.name}: failed - {error}")
+                    continue
+                if not result.get("duplicate"):
+                    results.append(
+                        f"{bundle_dir.name}: accepted {result.get('accepted', 0)}, "
+                        f"warning {result.get('warning', 0)}, "
+                        f"quarantined {result.get('quarantined', 0)}, "
+                        f"rejected {result.get('rejected', 0)}"
+                    )
+        if results:
+            self.staging_status.setText("Automatic handoff: " + " · ".join(results))
+            self.refresh_records()
+            self.refresh_datasets()
+            self.refresh_import_status()
 
     def _import_staging_bundle(self):
         path = self.staging_bundle_path.text().strip()
@@ -502,7 +683,11 @@ class StudioWindow(QMainWindow):
             result = self.importer.import_bundle(path)
             counts = ", ".join(f"{key}: {result.get(key, 0)}"
                                for key in ("accepted", "warning", "quarantined", "rejected"))
-            self.staging_status.setText(f"{result['message']} · Bundle {result['bundle_id']} · {counts}")
+            already = (f" · Already present: {result['already_present']}"
+                       if result.get("duplicate") else "")
+            message = result["message"] if result.get("duplicate") else "Import committed."
+            self.staging_status.setText(
+                f"{message} · Bundle {result['bundle_id']} · {counts}{already}")
             self.refresh_records()
             self.refresh_datasets()
             self.refresh_import_status()
@@ -515,11 +700,19 @@ class StudioWindow(QMainWindow):
             rows = db.execute("SELECT * FROM bundles ORDER BY id DESC").fetchall()
         self.staging_table.setRowCount(len(rows))
         for row, bundle in enumerate(rows):
-            manifest = json.loads(bundle["manifest_json"])
-            counts = manifest.get("record_counts", {})
+            with self.store.connect() as db:
+                status_counts = {
+                    status: int(db.execute(
+                        "SELECT COUNT(*) FROM records WHERE bundle_id=? AND status=?",
+                        (int(bundle["id"]), status),
+                    ).fetchone()[0])
+                    for status in ("accepted", "warning", "quarantined", "rejected")
+                }
             values = (
                 bundle["bundle_id"], bundle["imported_at"],
-                str(counts.get("accepted", 0)), bundle["source_path"],
+                str(status_counts["accepted"]), str(status_counts["warning"]),
+                str(status_counts["quarantined"]), str(status_counts["rejected"]),
+                bundle["source_path"],
             )
             for column, text in enumerate(values):
                 self.staging_table.setItem(row, column, QTableWidgetItem(str(text)))
@@ -596,8 +789,10 @@ class StudioWindow(QMainWindow):
             self.import_result.setText("Validating manifest, registries and all source payload hashes…")
             result = self.importer.import_bundle(self.bundle_path.text().strip())
             counts = ", ".join(f"{key}: {result.get(key,0)}" for key in ("accepted", "warning", "quarantined", "rejected"))
+            already = (f" · Already present: {result['already_present']}"
+                       if result.get("duplicate") else "")
             self.import_result.setText(f"{result['message'] if result.get('duplicate') else 'Import committed.'} "
-                                       f"Bundle {result['bundle_id']} · {counts}")
+                                       f"Bundle {result['bundle_id']} · {counts}{already}")
             self.statusBar().showMessage("Bundle import complete.")
             self.refresh_records(); self.refresh_datasets(); self.refresh_training_versions()
         except Exception as error:
@@ -1004,7 +1199,21 @@ class StudioWindow(QMainWindow):
         locked = bool(version and version["finalized"])
         self.finalize_version_button.setEnabled(not locked and version_id is not None)
         self.version_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.dataset_message.setText("Finalized immutable version." if locked else "Draft version. Check source groups when moving a record between splits.")
+        snapshot = json.loads(version["snapshot_json"] or "{}") if version else {}
+        policy = snapshot.get("effective_split_policy") if isinstance(snapshot, dict) else None
+        ratios = policy.get("ratios") if isinstance(policy, dict) else snapshot.get("ratios")
+        split_policy = (
+            " / ".join(
+                f"{split.title()} {float(ratios[split]):.0%}"
+                for split in ("train", "validation", "test")
+                if isinstance(ratios, dict)
+            )
+            if isinstance(ratios, dict) else "70% Train / 15% Validation / 15% Test"
+        )
+        self.dataset_message.setText(
+            ("Finalized immutable version · " if locked else "Draft version · ")
+            + f"Effective source-group split: {split_policy}"
+        )
 
     def _version_item_changed(self, item):
         if self._loading_version or item.column() != 1:
@@ -1051,8 +1260,13 @@ class StudioWindow(QMainWindow):
             safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", dataset["name"]).strip("._") or "dataset"
             dest = Path(parent) / f"{safe_name}_v{version['version_number']}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
             result = self.datasets.export_colab(int(version_id), dest)
-            self.dataset_message.setText(f"Package exported · {result['records']} records · {result['package_type']}")
-            QMessageBox.information(self, "Colab package ready", result["path"])
+            status_text = ("Folder staged only · RAR blocked; no validated .rar archive was created "
+                           "(500 MB / 500,000,000-byte minimum)")
+            dialog_title = "Colab folder staged — RAR not ready"
+            self.dataset_message.setText(
+                f"{status_text} · {result['records']} records · {result['package_type']}")
+            QMessageBox.information(self, dialog_title,
+                                    f"{status_text}.\n\nStaged path:\n{result['path']}")
         except Exception as error:
             QMessageBox.warning(self, "Colab export failed", str(error))
 
@@ -1087,8 +1301,13 @@ class StudioWindow(QMainWindow):
             versions = self._shared_version_ids()
             dest = Path(parent) / f"shared_five_head_cnn_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
             result = self.datasets.export_shared_cnn_colab(versions, dest)
-            self.dataset_message.setText(f"Shared CNN package exported · {result['records']} crops · five heads")
-            QMessageBox.information(self, "Shared CNN package ready", result["path"])
+            status_text = ("Shared folder staged only · RAR blocked; no validated .rar archive was "
+                           "created (500 MB / 500,000,000-byte minimum)")
+            dialog_title = "Shared CNN folder staged — RAR not ready"
+            self.dataset_message.setText(
+                f"{status_text} · {result['records']} crops · five heads")
+            QMessageBox.information(self, dialog_title,
+                                    f"{status_text}.\n\nStaged path:\n{result['path']}")
         except Exception as error:
             QMessageBox.warning(self, "Shared CNN export failed", str(error))
 

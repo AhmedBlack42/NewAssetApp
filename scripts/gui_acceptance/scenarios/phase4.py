@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QFileDialog
+from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from app.application import create_application
 from app.config import AppConfig
@@ -79,13 +79,13 @@ def run_normal_body_states(app, fixture, output_root: Path, resolutions, capture
     process_events(app)
 
     combinations = (
-        ("false_false", False, False, True),
-        ("true_false", True, False, True),
-        ("false_true", False, True, True),
-        ("true_true", True, True, True),
-        ("pending_pending", None, None, False),
-        ("cum_partial", True, None, False),
-        ("accessory_partial", None, True, False),
+        ("none", False, False, True),
+        ("cum_only", True, False, True),
+        ("accessory_only", False, True, True),
+        ("cum_and_accessory", True, True, True),
+        ("unselected", False, False, False),
+        ("cum_detail", True, False, False),
+        ("accessory_tags", False, True, False),
     )
     available = []
     for index in range(window.normal_gallery.count()):
@@ -93,11 +93,15 @@ def run_normal_body_states(app, fixture, output_root: Path, resolutions, capture
         row = item.data(Qt.ItemDataRole.UserRole)
         if row:
             available.append(dict(row))
-    if len(available) < len(combinations):
+    eligible = [
+        row for row in available
+        if "body_images" in database.effective_detection_state(int(row["id"]))["eligible_tasks"]
+    ]
+    if len(eligible) < len(combinations):
         raise AssertionError("Fixture needs at least seven independent Normal Processing crops.")
 
     results = []
-    for (label, cum, accessory, completed), row in zip(combinations, available):
+    for (label, cum, accessory, completed), row in zip(combinations, eligible):
         proposal_id = int(row["id"])
         item = next(
             (window.normal_gallery.item(index)
@@ -114,40 +118,43 @@ def run_normal_body_states(app, fixture, output_root: Path, resolutions, capture
             window.normal_assign_category.findData("body_images"))
         process_events(app)
         if window.normal_body_tag.count() > 1:
-            window.normal_body_tag.setCurrentIndex(1)
-        window.normal_body_cum.setCheckState(
-            Qt.CheckState.Checked if cum is True else
-            Qt.CheckState.Unchecked if cum is False else
-            Qt.CheckState.PartiallyChecked)
-        window.normal_body_accessory.setCheckState(
-            Qt.CheckState.Checked if accessory is True else
-            Qt.CheckState.Unchecked if accessory is False else
-            Qt.CheckState.PartiallyChecked)
-        window.normal_body_completed.setChecked(completed)
+            boobs_index = window.normal_body_tag.findData("boobs")
+            window.normal_body_tag.setCurrentIndex(
+                boobs_index if boobs_index >= 0 else 1)
+        process_events(app)
+        window.normal_subtags.clearSelection()
+        window.normal_subtags.blockSignals(True)
+        if cum is True:
+            for index in range(window.normal_subtags.count()):
+                item = window.normal_subtags.item(index)
+                if item.data(Qt.ItemDataRole.UserRole) == "cum":
+                    item.setSelected(True)
+        window.normal_subtags.blockSignals(False)
+        window.normal_body_accessories.clearSelection()
+        window.normal_body_accessories.blockSignals(True)
+        if accessory is True:
+            for index in range(window.normal_body_accessories.count()):
+                item = window.normal_body_accessories.item(index)
+                if item.data(Qt.ItemDataRole.UserRole) in {"pasties", "nc"}:
+                    item.setSelected(True)
+        window.normal_body_accessories.blockSignals(False)
         process_events(app)
         window.normal_apply_category_button.click()
         process_events(app)
 
         reloaded = next(row for row in database.normal_crop_records()
                         if int(row["id"]) == proposal_id)
-        if cum is not None:
-            if not reloaded["normal_body_images_cum_evaluated"]:
-                raise AssertionError(f"{label}: Cum evaluation was not persisted.")
-            if bool(reloaded["normal_body_images_cum_target"]) is not bool(cum):
-                raise AssertionError(f"{label}: Cum target did not persist.")
-        else:
-            if reloaded["normal_body_images_cum_evaluated"]:
-                raise AssertionError(f"{label}: Cum pending was converted to evaluated.")
-        if accessory is not None:
-            if not reloaded["normal_body_images_accessory_evaluated"]:
-                raise AssertionError(f"{label}: Accessory evaluation was not persisted.")
-            if bool(reloaded["normal_body_images_accessory_target"]) is not bool(accessory):
-                raise AssertionError(f"{label}: Accessory target did not persist.")
-        else:
-            if reloaded["normal_body_images_accessory_evaluated"]:
-                raise AssertionError(f"{label}: Accessory pending was converted to evaluated.")
-        if bool(reloaded["normal_body_images_completed"]) is not completed:
-            raise AssertionError(f"{label}: Completion state did not persist.")
+        selected_tags = set(reloaded["normal_subtags"])
+        if ("cum" in selected_tags) != (cum is True):
+            raise AssertionError(f"{label}: Cum detail selection was not persisted independently.")
+        selected_accessories = selected_tags & {"pasties", "nc", "pp", "pw", "pc", "bp"}
+        if bool(selected_accessories) != (accessory is True):
+            raise AssertionError(f"{label}: Body Accessories selection was not persisted.")
+        if "cum" in {
+            str(window.normal_body_accessories.item(index).data(Qt.ItemDataRole.UserRole))
+            for index in range(window.normal_body_accessories.count())
+        }:
+            raise AssertionError("Cum must remain outside the Body Accessories selector.")
 
         window.normal_gallery.setCurrentRow(max(0, window.normal_gallery.currentRow() - 1))
         process_events(app)
@@ -165,8 +172,8 @@ def run_normal_body_states(app, fixture, output_root: Path, resolutions, capture
         results.append({
             "fixture_id": label,
             "proposal_id": proposal_id,
-            "cum": cum,
-            "accessory": accessory,
+            "cum_detail": cum,
+            "body_accessories": accessory,
             "completed": completed,
             "reload_confirmed": bool(reloaded["normal_confirmed"]),
         })
@@ -293,8 +300,7 @@ def run_professional_review(app, fixture, output_root: Path, resolutions, captur
         raise AssertionError("Professional Review must expose YOLO/BBox correction only.")
     if not all(hasattr(window, name) for name in (
             "normal_assign_category", "normal_apply_category_button",
-            "normal_fullbody_cnn_target", "normal_body_cum",
-            "normal_arousal_target", "normal_corruption_target")):
+            "normal_location", "normal_body_accessories")):
         raise AssertionError("Normal Processing classification controls are unavailable.")
 
     for width, height in resolutions:
@@ -403,7 +409,25 @@ def run_studio_lifecycle(app, fixture, output_root: Path, resolutions, capture: 
     stage = time.monotonic()
     window.studio_navigation.setCurrentRow(3)
     process_events(app)
-    window.record_list.setCurrentRow(0)
+    eligible_index = next(
+        (
+            index
+            for index in range(window.record_list.count())
+            if (lambda record_id: (
+                store.get_record(record_id) or {}
+            ).get("human_confirmed") and (
+                store.get_record(record_id) or {}
+            ).get("training_eligible") and (
+                store.get_record(record_id) or {}
+            ).get("status") == "accepted")(
+                int(window.record_list.item(index).data(Qt.ItemDataRole.UserRole))
+            )
+        ),
+        -1,
+    )
+    if eligible_index < 0:
+        raise AssertionError("Import stage produced no accepted human-confirmed training record.")
+    window.record_list.setCurrentRow(eligible_index)
     process_events(app)
     record = window.current_record
     if record is None:
@@ -416,8 +440,12 @@ def run_studio_lifecycle(app, fixture, output_root: Path, resolutions, capture: 
     window.dataset_task.setCurrentText(record["task"])
     window.dataset_registry.setText(record["registry_id"] or "")
     window.dataset_registry_version.setText(record["registry_version"] or "")
-    window.create_dataset_button.click()
-    process_events(app)
+    with patch.object(QMessageBox, "warning") as dataset_warning:
+        window.create_dataset_button.click()
+        process_events(app)
+    if dataset_warning.called:
+        raise AssertionError(
+            f"Studio dataset creation failed: {dataset_warning.call_args.args[1:]}")
     if not window.dataset_combo.count():
         raise AssertionError("Real Dataset Builder did not create a dataset.")
     window.create_version_button.click()

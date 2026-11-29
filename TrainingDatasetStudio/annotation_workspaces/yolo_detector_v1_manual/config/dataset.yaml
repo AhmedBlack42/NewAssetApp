@@ -1,0 +1,37 @@
+path: .
+train: images
+val: images
+test: images
+nc: 31
+names:
+  0: person
+  1: face
+  2: portrait_frame
+  3: boobs
+  4: ass
+  5: pussy
+  6: legs
+  7: boobs_cover_item
+  8: pussy_cover_item
+  9: ass_cover_item
+  10: leg_cover_item
+  11: accessory_footwear
+  12: fullbody_shower
+  13: fullbody_maid
+  14: fullbody_nurse
+  15: fullbody_uniform
+  16: fullbody_athletic
+  17: fullbody_swimsuit
+  18: fullbody_bikini
+  19: fullbody_work
+  20: fullbody_clothed
+  21: fullbody_bare
+  22: fullbody_underwear
+  23: location_class
+  24: location_office
+  25: location_bathroom
+  26: location_bar
+  27: location_park
+  28: location_beach
+  29: location_clinic
+  30: location_home

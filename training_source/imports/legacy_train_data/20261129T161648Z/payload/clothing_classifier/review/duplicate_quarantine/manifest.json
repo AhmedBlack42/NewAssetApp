@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "files": [
+    {
+      "source_relative_path": "train/dress/short_dres00s (1).jpg",
+      "quarantine_relative_path": "train_data/clothing_classifier/review/duplicate_quarantine/a16f90876f4cb520/train/dress/short_dres00s (1).jpg",
+      "sha256": "a16f90876f4cb5201c794d10a3502af054634b1d627fa69d1117fbd591909756",
+      "class_name": "dress",
+      "original_split": "train",
+      "reason": "redundant_same_class_exact_duplicate",
+      "representative_relative_path": "train/dress/short_dress.jpg"
+    },
+    {
+      "source_relative_path": "train/socks/lingerie_legsp.jpg",
+      "quarantine_relative_path": "train_data/clothing_classifier/review/duplicate_quarantine/91e4600a803f1146/train/socks/lingerie_legsp.jpg",
+      "sha256": "91e4600a803f1146d7ff7973792acba19e33247ebb27cd5b3493766cf43a67e4",
+      "class_name": "socks",
+      "original_split": "train",
+      "reason": "redundant_same_class_exact_duplicate",
+      "representative_relative_path": "train/socks/lingerie_legbd.jpg"
+    }
+  ],
+  "legacy_empty_class_dirs_archived": [
+    {
+      "split": "test",
+      "class_name": "bodypart_ass"
+    },
+    {
+      "split": "test",
+      "class_name": "bodypart_boobs"
+    },
+    {
+      "split": "test",
+      "class_name": "bodypart_face"
+    },
+    {
+      "split": "test",
+      "class_name": "bodypart_legs"
+    },
+    {
+      "split": "test",
+      "class_name": "bodypart_portrait_clothed"
+    },
+    {
+      "split": "test",
+      "class_name": "bodypart_portrait_topless"
+    },
+    {
+      "split": "test",
+      "class_name": "bodypart_pussy"
+    },
+    {
+      "split": "test",
+      "class_name": "fullbody_clothed_states"
+    },
+    {
+      "split": "test",
+      "class_name": "fullbody_costume_states"
+    },
+    {
+      "split": "test",
+      "class_name": "fullbody_nude_states"
+    },
+    {
+      "split": "test",
+      "class_name": "pantyhose"
+    },
+    {
+      "split": "test",
+      "class_name": "special_wear"
+    },
+    {
+      "split": "test",
+      "class_name": "stockings"
+    },
+    {
+      "split": "test",
+      "class_name": "sweater"
+    },
+    {
+      "split": "test",
+      "class_name": "utility_cover"
+    },
+    {
+      "split": "test",
+      "class_name": "vest"
+    }
+  ],
+  "no_files_deleted": true
+}

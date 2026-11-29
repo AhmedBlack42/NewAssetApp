@@ -10,13 +10,25 @@ POLICY_PATH = APP_ROOT / "data" / "models" / "fullbody_classification_policy.jso
 OUTPUT_BY_STATE = {"clothed": "fullbody", "topless": "fullbody_topless",
                    "bottomless": "fullbody_bottomless"}
 LEGACY_STATE_ALIASES = {"normal": "clothed"}
+FULLBODY_SUBMAIN_TAGS = ("topless", "bottomless", "bra", "panty")
 
 
 def verified_main_tag_values() -> list[dict]:
     tags = json.loads(TAG_PATH.read_text(encoding="utf-8"))
     return [dict(entry) for entry in tags.get("entries", [])
             if entry.get("tag_type") == "main" and entry.get("selectable")
-            and not entry.get("requires_review")]
+            and not entry.get("requires_review")
+            and entry.get("serialized_value") not in FULLBODY_SUBMAIN_TAGS]
+
+
+def validate_fullbody_human_tags(main_tag: str, submain_tags: list[str] | tuple[str, ...],
+                                 subtags: list[str] | tuple[str, ...] = ()) -> None:
+    if main_tag not in {row["serialized_value"] for row in verified_main_tag_values()}:
+        raise ValueError(f"Fullbody main tag is not an approved selectable tag: {main_tag!r}")
+    selected = [str(value) for value in submain_tags]
+    if len(selected) != len(set(selected)) or set(selected) - set(FULLBODY_SUBMAIN_TAGS):
+        raise ValueError("Fullbody sub-main tags must be unique approved values.")
+    _validate_subtags("fullbody", subtags)
 
 
 def fullbody_classification(main_tag: str, state_spec: str) -> dict:
@@ -26,14 +38,10 @@ def fullbody_classification(main_tag: str, state_spec: str) -> dict:
                   and main_tag not in {"topless", "bottomless"}), None)
     if not entry:
         raise ValueError(f"Fullbody main tag is not an approved selectable tag: {main_tag!r}")
-    policy = json.loads(POLICY_PATH.read_text(encoding="utf-8"))
     output = OUTPUT_BY_STATE.get(state_spec)
     if output is None:
         raise ValueError("Fullbody state must be explicitly reviewed as clothed, topless, or bottomless.")
-    compositions = policy["supported_compositions"]
-    token = main_tag if state_spec == "clothed" else compositions.get(f"{main_tag}|{state_spec}")
-    if token is None:
-        raise ValueError(f"No documented Fullbody composition exists for {main_tag} + {state_spec}.")
+    token = main_tag if state_spec == "clothed" else f"{main_tag}_{state_spec}"
     return {"main_tag": main_tag, "source_context": list(entry.get("context_path", [])),
             "state_spec": state_spec, "output_category": output,
             "serialized_filename_tag": token}
@@ -51,6 +59,21 @@ def fullbody_filename(main_tag: str, state_spec: str, sequence: int,
     return serialize_filename([main_tag], [state_spec, *values], sequence)
 
 
+def fullbody_human_filename(main_tag: str, submain_tags: list[str] | tuple[str, ...],
+                            sequence: int, subtags: list[str] | tuple[str, ...] = ()) -> str:
+    if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
+        raise ValueError("Filename sequence must be a positive integer.")
+    validate_fullbody_human_tags(main_tag, submain_tags, subtags)
+    selected = set(submain_tags)
+    ordered_submains = [value for value in FULLBODY_SUBMAIN_TAGS if value in selected]
+    values = _validate_subtags("fullbody", subtags)
+    composition = main_tag
+    if ordered_submains:
+        composition += "_" + ",".join(ordered_submains)
+    suffix = "-" + ",".join(values) if values else ""
+    return f"{composition}{suffix}{sequence}.webp"
+
+
 def _validate_subtags(category: str, subtags: list[str] | tuple[str, ...]) -> list[str]:
     values = [str(value).strip() for value in subtags]
     data_dir = APP_ROOT / "data" / "tags"
@@ -63,13 +86,25 @@ def _validate_subtags(category: str, subtags: list[str] | tuple[str, ...]) -> li
                   and entry.get("selectable") and not entry.get("requires_review")}
     if category == "fullbody":
         policy = json.loads((APP_ROOT / "data" / "models" / "fullbody_classification_policy.json").read_text(encoding="utf-8"))
-        from app.core.classification_taxonomy import LOCATION_VALUES
-        allowed = set(policy.get("supported_subtags", [])) | set(LOCATION_VALUES)
+        from app.core.classification_taxonomy import (
+            AROUSAL_VALUES, LEGACY_LOCATION_VALUES, LOCATION_VALUES,
+        )
+        allowed = (set(policy.get("supported_subtags", [])) | set(LOCATION_VALUES)
+                   | set(LEGACY_LOCATION_VALUES) | set(AROUSAL_VALUES))
     else:
-        from app.core.classification_taxonomy import LOCATION_VALUES
-        allowed = selectable | set(shared) | set(LOCATION_VALUES)
+        from app.core.classification_taxonomy import (
+            AROUSAL_VALUES, LEGACY_LOCATION_VALUES, LOCATION_VALUES,
+        )
+        allowed = (selectable | set(shared) | set(LOCATION_VALUES)
+                   | set(LEGACY_LOCATION_VALUES) | set(AROUSAL_VALUES))
         if category == "body_images":
-            allowed |= {"cum", "creampie", "bb"}
+            allowed |= {"cum", "creampie", "bb", "pasties", "nc", "pp", "pw", "pc", "bp"}
+        elif category == "clothing":
+            allowed |= {
+                entry.get("serialized_value") for entry in payload.get("entries", [])
+                if entry.get("tag_type") in {"main", "tag"} and entry.get("selectable")
+                and not entry.get("requires_review")
+            }
     if len(values) != len(set(values)) or set(values) - allowed:
         raise ValueError(f"{category} contains an unsupported or duplicate subtag.")
     if any(not value or any(mark in value for mark in (",", "-")) for value in values):
@@ -84,6 +119,39 @@ def parse_fullbody_filename(filename: str) -> dict:
     image_stem = name[:-5] if name.lower().endswith(".webp") else None
     if image_stem is None:
         raise ValueError("Fullbody filename must be a .webp image.")
+    sequence_match = re.fullmatch(r"(.+?)(\d+)", image_stem)
+    if sequence_match:
+        label_part, sequence_text = sequence_match.groups()
+        sequence = int(sequence_text)
+        if sequence < 1:
+            raise ValueError("Fullbody sequence numbers must be positive.")
+        for entry in sorted(verified_main_tag_values(),
+                            key=lambda row: len(row["serialized_value"]), reverse=True):
+            main = entry["serialized_value"]
+            suffix = label_part[len(main):] if label_part.startswith(main) else None
+            if suffix is None or not suffix.startswith("_"):
+                continue
+            composition_and_tags = suffix[1:].split("-", 1)
+            submain_tags = composition_and_tags[0].split(",")
+            subtags = composition_and_tags[1].split(",") if len(composition_and_tags) == 2 else []
+            if not submain_tags or set(submain_tags) - set(FULLBODY_SUBMAIN_TAGS):
+                continue
+            validate_fullbody_human_tags(main, submain_tags, subtags)
+            state = (submain_tags[0] if len(submain_tags) == 1
+                     and submain_tags[0] in {"topless", "bottomless"} else None)
+            legacy = fullbody_classification(main, state) if state else None
+            return {
+                **(legacy or {"main_tag": main, "source_context": list(entry.get("context_path", [])),
+                              "output_category": "fullbody"}),
+                "state_spec": state,
+                "sub_main_tag": submain_tags[0] if len(submain_tags) == 1 else None,
+                "sub_main_tags": submain_tags,
+                "subtags": subtags,
+                "sequence": sequence,
+                "sequence_format": "universal_submain",
+                "filename": name,
+                "source_metadata_only": True,
+            }
     try:
         from app.core.classification_taxonomy import parse_tag_filename
         parsed = parse_tag_filename(name)

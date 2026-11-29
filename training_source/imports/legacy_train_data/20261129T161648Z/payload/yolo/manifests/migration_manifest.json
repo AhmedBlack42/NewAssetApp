@@ -1,0 +1,58 @@
+{
+  "source_dataset": "train_data/YOLO_Project/dataset",
+  "active_pairs": 652,
+  "quarantined_pairs": [
+    {
+      "source_image": "train_data/YOLO_Project/dataset/images/train/81585669_003_f6de.jpg",
+      "source_label": "train_data/YOLO_Project/dataset/labels/train/81585669_003_f6de.txt",
+      "image_sha256": "dd35df0ed83069f2a6ec809ce87f8cfa3dc9c85602c06006f5cd85590664e7a1",
+      "label_sha256": "61b1cb41922ea024502e07090fec8085b154a00ff2dbf1c012c84f56a8383fae",
+      "source_split": "train",
+      "invalid_lines": [
+        {
+          "line": 8,
+          "text": "5 0.550147 0.577764 0.000000 0.006762",
+          "reason": "invalid class ID or normalized box"
+        }
+      ],
+      "copied_image": "train_data/yolo/review_required/train/images/81585669_003_f6de.jpg",
+      "copied_label": "train_data/yolo/review_required/train/labels/81585669_003_f6de.txt"
+    }
+  ],
+  "original_split_preserved": true,
+  "class_names": [
+    "person",
+    "face",
+    "portrait_frame",
+    "boobs",
+    "ass",
+    "pussy",
+    "legs",
+    "action_event",
+    "pussy_cover_item",
+    "ass_cover_item",
+    "boobs_cover_item",
+    "leg_cover_item",
+    "location_home",
+    "location_class",
+    "location_office",
+    "location_bathroom",
+    "location_bar",
+    "location_outdoor",
+    "location_bed",
+    "fullbody_shower",
+    "fullbody_maid",
+    "fullbody_nurse",
+    "fullbody_uniform",
+    "fullbody_athletic",
+    "fullbody_swim",
+    "fullbody_lingerie",
+    "fullbody_work",
+    "fullbody_casual",
+    "accessory_footwear",
+    "fullbody_topless",
+    "fullbody_bottomless",
+    "fullbody_bare"
+  ],
+  "training_eligible_semantic_review_pending": true
+}

@@ -1,0 +1,168 @@
+{
+  "schema_version": 1,
+  "model_id": "yolo_detector",
+  "class_count": 32,
+  "classes": [
+    {
+      "class_id": 0,
+      "class_name": "person",
+      "original_class_name": "person"
+    },
+    {
+      "class_id": 1,
+      "class_name": "face",
+      "original_class_name": "face"
+    },
+    {
+      "class_id": 2,
+      "class_name": "portrait_frame",
+      "original_class_name": "portrait_frame"
+    },
+    {
+      "class_id": 3,
+      "class_name": "boobs",
+      "original_class_name": "boobs"
+    },
+    {
+      "class_id": 4,
+      "class_name": "ass",
+      "original_class_name": "ass"
+    },
+    {
+      "class_id": 5,
+      "class_name": "pussy",
+      "original_class_name": "pussy"
+    },
+    {
+      "class_id": 6,
+      "class_name": "legs",
+      "original_class_name": "legs"
+    },
+    {
+      "class_id": 7,
+      "class_name": "action_event",
+      "original_class_name": "action_event"
+    },
+    {
+      "class_id": 8,
+      "class_name": "pussy_cover_item",
+      "original_class_name": "pussy_cover_item"
+    },
+    {
+      "class_id": 9,
+      "class_name": "ass_cover_item",
+      "original_class_name": "ass_cover_item"
+    },
+    {
+      "class_id": 10,
+      "class_name": "boobs_cover_item",
+      "original_class_name": "boobs_cover_item"
+    },
+    {
+      "class_id": 11,
+      "class_name": "leg_cover_item",
+      "original_class_name": "leg_cover_item"
+    },
+    {
+      "class_id": 12,
+      "class_name": "location_home",
+      "original_class_name": "location_home"
+    },
+    {
+      "class_id": 13,
+      "class_name": "location_class",
+      "original_class_name": "location_class"
+    },
+    {
+      "class_id": 14,
+      "class_name": "location_office",
+      "original_class_name": "location_office"
+    },
+    {
+      "class_id": 15,
+      "class_name": "location_bathroom",
+      "original_class_name": "location_bathroom"
+    },
+    {
+      "class_id": 16,
+      "class_name": "location_bar",
+      "original_class_name": "location_bar"
+    },
+    {
+      "class_id": 17,
+      "class_name": "location_outdoor",
+      "original_class_name": "location_outdoor"
+    },
+    {
+      "class_id": 18,
+      "class_name": "location_bed",
+      "original_class_name": "location_bed"
+    },
+    {
+      "class_id": 19,
+      "class_name": "fullbody_shower",
+      "original_class_name": "fullbody_shower"
+    },
+    {
+      "class_id": 20,
+      "class_name": "fullbody_maid",
+      "original_class_name": "fullbody_maid"
+    },
+    {
+      "class_id": 21,
+      "class_name": "fullbody_nurse",
+      "original_class_name": "fullbody_nurse"
+    },
+    {
+      "class_id": 22,
+      "class_name": "fullbody_uniform",
+      "original_class_name": "fullbody_uniform"
+    },
+    {
+      "class_id": 23,
+      "class_name": "fullbody_athletic",
+      "original_class_name": "fullbody_athletic"
+    },
+    {
+      "class_id": 24,
+      "class_name": "fullbody_swim",
+      "original_class_name": "fullbody_swim"
+    },
+    {
+      "class_id": 25,
+      "class_name": "fullbody_lingerie",
+      "original_class_name": "fullbody_lingerie"
+    },
+    {
+      "class_id": 26,
+      "class_name": "fullbody_work",
+      "original_class_name": "fullbody_work"
+    },
+    {
+      "class_id": 27,
+      "class_name": "fullbody_casual",
+      "original_class_name": "fullbody_casual"
+    },
+    {
+      "class_id": 28,
+      "class_name": "accessory_footwear",
+      "original_class_name": "accessory_footwear"
+    },
+    {
+      "class_id": 29,
+      "class_name": "fullbody_topless",
+      "original_class_name": "fullbody_topless"
+    },
+    {
+      "class_id": 30,
+      "class_name": "fullbody_bottomless",
+      "original_class_name": "fullbody_bottomless"
+    },
+    {
+      "class_id": 31,
+      "class_name": "fullbody_bare",
+      "original_class_name": "fullbody_bare"
+    }
+  ],
+  "source_checkpoint_registry": "models/model_manifest.json#/models/yolo/class_names"
+}

@@ -1,0 +1,12 @@
+bra
+dress
+footwear
+lingerie
+outerwear
+pants
+panty
+shirt
+shorts
+skirt
+socks
+top

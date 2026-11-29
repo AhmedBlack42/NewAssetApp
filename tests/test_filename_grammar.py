@@ -6,7 +6,9 @@ from app.core.filename_grammar import (
     body_images_filename, clothing_filename, parse_body_images_filename,
     parse_clothing_filename,
 )
-from app.core.fullbody_classification import fullbody_filename, parse_fullbody_filename
+from app.core.fullbody_classification import (
+    fullbody_filename, fullbody_human_filename, parse_fullbody_filename,
+)
 from app.core.tag_library import TagLibrary
 
 
@@ -14,6 +16,27 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class FilenameGrammarTests(unittest.TestCase):
+    def test_fullbody_human_submain_cross_product_roundtrips_exact_values(self):
+        tags = json.loads((ROOT / "data" / "tags" / "fullbody_tags.json").read_text(
+            encoding="utf-8"))
+        main_tags = {
+            entry["serialized_value"] for entry in tags["entries"]
+            if entry.get("tag_type") == "main" and entry.get("selectable")
+            and not entry.get("requires_review")
+        }
+        for main_tag in main_tags:
+            for submain_tag in ("topless", "bottomless", "bra", "panty"):
+                with self.subTest(main_tag=main_tag, submain_tag=submain_tag):
+                    filename = fullbody_human_filename(
+                        main_tag, [submain_tag], 7)
+                    self.assertEqual(filename, f"{main_tag}_{submain_tag}7.webp")
+                    parsed = parse_fullbody_filename(filename)
+                    self.assertEqual(parsed["main_tag"], main_tag)
+                    self.assertEqual(parsed["sub_main_tags"], [submain_tag])
+                    self.assertEqual(parsed["sub_main_tag"], submain_tag)
+                    self.assertEqual(parsed["sequence"], 7)
+                    self.assertTrue(parsed["source_metadata_only"])
+
     def test_fullbody_uses_universal_main_subtag_grammar(self):
         examples = (
             ("clothed", "topless", ["slut"], "clothed-topless,slut1.webp"),
@@ -36,8 +59,13 @@ class FilenameGrammarTests(unittest.TestCase):
         legacy_comma = parse_fullbody_filename("clothed_bottomless4,conservative.webp")
         self.assertEqual((legacy_comma["sequence"], legacy_comma["subtags"]),
                          (4, ["conservative"]))
-        with self.assertRaises(ValueError):
-            fullbody_filename("bikini", "topless", 1, ["slut"])
+        bikini_topless = fullbody_filename("bikini", "topless", 1, ["slut"])
+        self.assertEqual(bikini_topless, "bikini-topless,slut1.webp")
+        parsed_bikini_topless = parse_fullbody_filename(bikini_topless)
+        self.assertEqual(parsed_bikini_topless["main_tag"], "bikini")
+        self.assertEqual(parsed_bikini_topless["state_spec"], "topless")
+        self.assertEqual(parsed_bikini_topless["output_category"], "fullbody_topless")
+        self.assertEqual(parsed_bikini_topless["subtags"], ["slut"])
 
     def test_clothing_uses_universal_main_subtag_grammar(self):
         examples = (
@@ -51,8 +79,11 @@ class FilenameGrammarTests(unittest.TestCase):
                 self.assertEqual(filename, expected)
                 self.assertEqual(parse_clothing_filename(filename)["main_tag"], main)
                 self.assertEqual(parse_clothing_filename(filename)["subtags"], tags)
-        with self.assertRaises(ValueError):
-            clothing_filename("panty", 1, ["u_whore"])
+        panty = clothing_filename("panty", 1)
+        self.assertEqual(panty, "panty1.webp")
+        parsed_panty = parse_clothing_filename(panty)
+        self.assertEqual(parsed_panty["main_tag"], "panty")
+        self.assertEqual(parsed_panty["subtags"], [])
         with self.assertRaises(ValueError):
             clothing_filename("mini_skirt", 1, ["u_whore", "u_whore"])
 

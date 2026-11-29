@@ -387,16 +387,27 @@ def _normal_filename(category: str, row: dict, target_root: Path, occupied: set[
     location = row.get("normal_location_value")
     if location and location not in tags:
         tags.append(location)
+    legacy_fullbody = False
     if category == "fullbody":
+        from app.core.fullbody_classification import (
+            FULLBODY_SUBMAIN_TAGS, fullbody_human_filename,
+        )
+        submain_tags = [value for value in tags if value in FULLBODY_SUBMAIN_TAGS]
+        tags = [value for value in tags if value not in FULLBODY_SUBMAIN_TAGS]
         state = row.get("normal_fullbody_state")
-        if not state:
-            raise ValueError("Choose the Fullbody state in Normal Processing.")
-        tags.insert(0, state)
+        legacy_fullbody = bool(
+            state and not str(row.get("normal_taxonomy_version") or "").startswith("1.1.")
+        )
+        if legacy_fullbody:
+            tags.insert(0, state)
     if not main:
         raise ValueError("Choose a human-selected main tag in Normal Processing.")
     index = 1
     while True:
-        filename = serialize_filename([main], tags, index)
+        if category == "fullbody" and not legacy_fullbody:
+            filename = fullbody_human_filename(main, submain_tags, index, tags)
+        else:
+            filename = serialize_filename([main], tags, index)
         target = target_root / relative_folder / filename
         if str(target).casefold() not in occupied and not target.exists():
             return target
@@ -416,6 +427,17 @@ def build_normal_output_plan(database: Database, output_dir: Path | str,
     for missing in sorted(selected - set(by_id)):
         skipped.append({"proposal_id": missing, "reason": "No current model crop suggestion exists."})
     for row in rows:
+        if not row.get("crop_fresh"):
+            skipped.append({"proposal_id": row["id"], "reason":
+                            "Stale crop: regenerate it from the latest effective BBox before export."})
+            continue
+        if row.get("normal_is_invalid"):
+            skipped.append({"proposal_id": row["id"], "reason": "Invalid crop: restore or reclassify it before export."})
+            continue
+        if not row.get("normal_confirmed"):
+            skipped.append({"proposal_id": row["id"], "reason":
+                            "Unconfirmed crop: confirm the human classification before export."})
+            continue
         category = row.get("category")
         if category not in {"fullbody", "body_images", "clothing"}:
             skipped.append({"proposal_id": row["id"], "reason": "Choose Fullbody, Body Images, or Clothing."})
@@ -448,8 +470,8 @@ def build_normal_output_plan(database: Database, output_dir: Path | str,
             "location": row.get("normal_location_value"),
             "taxonomy_version": row.get("normal_taxonomy_version") or REGISTRY_VERSION,
             "human_selected": True,
-            "human_confirmed": bool(row.get("normal_confirmed")),
-            "training_eligible": bool(row.get("normal_confirmed")),
+            "human_confirmed": bool(row.get("normal_human_confirmed")),
+            "training_eligible": bool(row.get("normal_training_eligible")),
             "clothing_broad_family": row.get("normal_clothing_broad_family"),
             "clothing_cover_area": row.get("normal_clothing_cover_area"),
             "remove_background": category == "fullbody",
@@ -599,7 +621,33 @@ def export_normal_output(database: Database, plan: dict, progress_callback=None,
     fallbacks = []  # Retained in the result shape for compatibility; alpha-required exports do not fall back.
     manifest_entries = []
     cancelled_ids = []
-    items = plan["items"]
+    items = []
+    revalidation_skipped = []
+    training_example_ids = []
+    training_failures = []
+    latest_rows = {int(row["id"]): row for row in database.normal_crop_records()}
+    for planned in plan["items"]:
+        proposal_id = int(planned["proposal_id"])
+        row = latest_rows.get(proposal_id)
+        if not row:
+            revalidation_skipped.append({
+                "proposal_id": proposal_id, "reason": "Proposal no longer exists."
+            })
+        elif row.get("normal_is_invalid"):
+            revalidation_skipped.append({
+                "proposal_id": proposal_id, "reason": "Invalid crop; export stopped for this crop."
+            })
+        elif not row.get("crop_fresh"):
+            revalidation_skipped.append({
+                "proposal_id": proposal_id,
+                "reason": "Crop became stale after preview; regenerate it from the latest effective BBox."
+            })
+        elif not row.get("normal_confirmed"):
+            revalidation_skipped.append({
+                "proposal_id": proposal_id, "reason": "Crop is no longer confirmed; export stopped for this crop."
+            })
+        else:
+            items.append(planned)
     for index, item in enumerate(items, start=1):
         if cancel_event and cancel_event.is_set():
             cancelled_ids = [int(row["proposal_id"]) for row in items[index - 1:]]
@@ -802,7 +850,7 @@ def export_normal_output(database: Database, plan: dict, progress_callback=None,
                                    "subtags": item.get("subtags", []),
                                    "location": item.get("location"),
                                    "taxonomy_version": item.get("taxonomy_version"),
-                                   "human_selected": True, "human_confirmed": False,
+                                   "human_selected": True, "human_confirmed": True,
                                    "training_eligible": False},
             }
             manifest_entry = {
@@ -817,6 +865,19 @@ def export_normal_output(database: Database, plan: dict, progress_callback=None,
                 item["category"], output_image.width, output_image.height, processing,
                 export_manifest=manifest_entry,
             )
+            try:
+                training_example_ids.extend(
+                    database.confirm_normal_crop_classification(int(item["proposal_id"]))
+                )
+            except Exception as error:
+                logger.exception(
+                    "Normal crop exported, but CNN targets were not accepted proposal_id=%s",
+                    item["proposal_id"],
+                )
+                training_failures.append({
+                    "proposal_id": int(item["proposal_id"]),
+                    "reason": str(error),
+                })
             written.append(str(target))
             manifest_entries.append(manifest_entry)
             if progress_callback:
@@ -845,5 +906,10 @@ def export_normal_output(database: Database, plan: dict, progress_callback=None,
     manifest_path = _write_export_manifest(Path(plan["output_dir"]).resolve(), "normal_processing", manifest_entries)
     return {**plan, "written": written, "written_count": len(written), "manifest_path": manifest_path,
             "failures": failures, "failure_count": len(failures),
+            "training_example_ids": training_example_ids,
+            "training_failures": training_failures,
+            "training_failure_count": len(training_failures),
             "fallbacks": fallbacks, "fallback_count": len(fallbacks),
-            "cancelled": bool(cancelled_ids), "cancelled_ids": cancelled_ids}
+            "cancelled": bool(cancelled_ids), "cancelled_ids": cancelled_ids,
+            "revalidation_skipped": revalidation_skipped,
+            "revalidation_skipped_count": len(revalidation_skipped)}

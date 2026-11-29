@@ -8,6 +8,7 @@ from pathlib import Path
 
 APP_ROOT = Path(__file__).resolve().parents[2]
 YOLO_REGISTRY_PATH = APP_ROOT / "TrainingDatasetStudio" / "registries" / "yolo_detector_v1.json"
+LEGACY_YOLO_MAPPING_PATH = APP_ROOT / "TrainingDatasetStudio" / "registries" / "legacy_yolo_mapping_v1.json"
 FULLBODY_FINAL_TAG_MAP_PATH = APP_ROOT / "data" / "models" / "yolo_fullbody_final_tag_mapping.json"
 FULLBODY_TAGS_PATH = APP_ROOT / "data" / "tags" / "fullbody_tags.json"
 
@@ -56,6 +57,36 @@ def is_approved_yolo_identity(class_id: int | None, class_name: str | None) -> b
     return approved_yolo_classes().get(class_id) == class_name
 
 
+def validate_active_fullbody_taxonomy() -> dict[str, str]:
+    """Validate the 31-class YOLO registry against the active human-facing Fullbody map."""
+    expected = {
+        "fullbody_shower": "shower",
+        "fullbody_maid": "maid",
+        "fullbody_nurse": "nurse",
+        "fullbody_uniform": "uniform",
+        "fullbody_athletic": "athletic",
+        "fullbody_swimsuit": "swimsuit",
+        "fullbody_bikini": "bikini",
+        "fullbody_work": "work",
+        "fullbody_clothed": "clothed",
+        "fullbody_bare": "bare",
+        "fullbody_underwear": "underwear",
+    }
+    mapping = fullbody_final_tag_mapping()
+    actual = {
+        name: row["final_tag"]
+        for name, row in mapping.items()
+        if row.get("status") == "resolved"
+    }
+    if actual != expected:
+        raise ValueError("Active Fullbody YOLO-to-human-tag mapping is inconsistent.")
+    if "fullbody_lingerie" in mapping:
+        raise ValueError("Historical fullbody_lingerie cannot be active.")
+    if "atheletic" in set(actual.values()):
+        raise ValueError("Historical atheletic cannot be an active canonical Fullbody tag.")
+    return dict(actual)
+
+
 @lru_cache(maxsize=1)
 def fullbody_final_tag_mapping() -> dict[str, dict]:
     registry = json.loads(YOLO_REGISTRY_PATH.read_text(encoding="utf-8"))
@@ -91,3 +122,44 @@ def fullbody_final_tag_mapping() -> dict[str, dict]:
     if set(by_name) != registry_fullbody:
         raise ValueError("Every approved Fullbody YOLO class needs exactly one explicit Final Tag disposition.")
     return by_name
+
+
+@lru_cache(maxsize=1)
+def legacy_yolo_mapping() -> dict[str, dict]:
+    payload = json.loads(LEGACY_YOLO_MAPPING_PATH.read_text(encoding="utf-8"))
+    if payload.get("source_registry_id") != "legacy_32_class_checkpoint":
+        raise ValueError("Legacy YOLO mapping source identity is invalid.")
+    if payload.get("target_registry_id") != "newassetapp_yolo_detector_v1":
+        raise ValueError("Legacy YOLO mapping target registry is invalid.")
+    rows = payload.get("mappings")
+    if not isinstance(rows, list):
+        raise ValueError("Legacy YOLO mapping table is malformed.")
+    result: dict[str, dict] = {}
+    for row in rows:
+        name = row.get("source_name")
+        class_id = row.get("source_id")
+        if (not isinstance(name, str) or name in result
+                or isinstance(class_id, bool) or not isinstance(class_id, int)):
+            raise ValueError("Legacy YOLO mapping entries are malformed or duplicated.")
+        result[name] = dict(row)
+    classes = approved_yolo_classes()
+    for row in result.values():
+        for class_id, class_name in zip(
+                row.get("allowed_target_ids", []), row.get("allowed_target_names", [])):
+            if classes.get(class_id) != class_name:
+                raise ValueError("Legacy YOLO mapping target does not match approved v1 ID/name.")
+        if row.get("target_id") is not None and classes.get(row["target_id"]) != row.get("target_name"):
+            raise ValueError("Legacy YOLO mapping target does not match approved v1 ID/name.")
+    return result
+
+
+def legacy_yolo_correction_targets(source_class_name: str) -> tuple[tuple[int, str], ...] | None:
+    """Return policy-approved v1 correction choices; None means unresolved/manual mapping."""
+    row = legacy_yolo_mapping().get(source_class_name)
+    if not row:
+        return None
+    ids = row.get("allowed_target_ids")
+    names = row.get("allowed_target_names")
+    if ids is None or names is None:
+        return None
+    return tuple((int(class_id), str(name)) for class_id, name in zip(ids, names))

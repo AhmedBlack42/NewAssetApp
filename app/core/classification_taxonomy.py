@@ -11,6 +11,8 @@ REGISTRY = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
 REGISTRY_ID = REGISTRY["registry_id"]
 REGISTRY_VERSION = REGISTRY["version"]
 LOCATION_VALUES = tuple(REGISTRY["locations"]["canonical_values"])
+LEGACY_LOCATION_VALUES = frozenset({"class", "mall", "office", "shower", "lounge"})
+AROUSAL_VALUES = frozenset({"aroused", "edging"})
 LEGACY_FULLBODY_POLICY_VERSION = "fullbody_legacy_state_candidates_v1"
 LEGACY_ASSET_CNN_ID = "asset_cnn"
 LEGACY_ASSET_CNN_DIGEST = "eb1251dade9293098e327f3e708bf92f0c5fc09c272c6cddb0f4f04f210ae6d2"
@@ -65,26 +67,46 @@ def validate_record(task: str, payload: dict) -> None:
             raise ValueError("Body Images needs one or more exact main categories from the taxonomy.")
         pairs = REGISTRY["body_images"]["supported_main_subtag_pairs"]
         pair_subtags = set().union(*(set(pairs.get(main, [])) for main in mains))
-        ordinary = set(REGISTRY["body_images"]["subtags"]) | set(_category_subtags("body_images"))
+        ordinary = (set(REGISTRY["body_images"]["subtags"])
+                    | set(_category_subtags("body_images")) | set(AROUSAL_VALUES))
         if set(subtags) - (ordinary | pair_subtags):
             raise ValueError("Body Images contains an unknown subtag.")
-        for value in ("cum", "creampie", "bb"):
+        for value in ("cum", "creampie", "bb", "pasties", "nc", "pp", "pw", "pc", "bp"):
             if value in subtags and value not in pair_subtags:
                 raise ValueError(f"{value!r} is not supported for the selected Body Images main category.")
         if {"cum", "creampie"}.issubset(subtags):
             raise ValueError("cum and creampie are mutually exclusive subtags.")
     elif task == "fullbody":
-        from app.core.fullbody_classification import fullbody_classification, _validate_subtags
-        fullbody_classification(payload.get("main_tag", ""), payload.get("state_spec", ""))
-        _validate_subtags("fullbody", list(subtags))
+        from app.core.fullbody_classification import (
+            FULLBODY_SUBMAIN_TAGS, _validate_subtags, validate_fullbody_human_tags,
+        )
+        main_tag = payload.get("main_tag", "")
+        submain_tags = [value for value in subtags if value in FULLBODY_SUBMAIN_TAGS]
+        ordinary = [value for value in subtags if value not in FULLBODY_SUBMAIN_TAGS]
+        validate_fullbody_human_tags(main_tag, submain_tags, ordinary)
+        if payload.get("state_spec"):
+            from app.core.fullbody_classification import fullbody_classification
+            fullbody_classification(main_tag, payload["state_spec"])
+        _validate_subtags("fullbody", ordinary)
     elif task == "clothing":
+        from app.core.clothing_taxonomy import clothing_classes, suggested_clothing_tags
         from app.core.filename_grammar import _main_values, _validate_subtags
         main = payload.get("main_tag")
-        if main not in _main_values("clothing", ("main", "tag")):
+        broad_values = {item["class_name"] for item in clothing_classes()}
+        detail_values = _main_values("clothing", ("main", "tag"))
+        if main not in broad_values | detail_values:
             raise ValueError(f"Unknown Clothing main tag: {main!r}")
         _validate_subtags("clothing", list(subtags))
+        if main in broad_values:
+            selected_details = set(subtags) & detail_values
+            invalid_details = selected_details - set(suggested_clothing_tags(main))
+            if invalid_details:
+                raise ValueError(
+                    f"Clothing subtags are incompatible with the selected {main!r} main tag: "
+                    f"{', '.join(sorted(invalid_details))}."
+                )
     location = payload.get("location") or payload.get("location_tag")
-    if location and location not in LOCATION_VALUES:
+    if location and location not in set(LOCATION_VALUES) | LEGACY_LOCATION_VALUES:
         raise ValueError(f"Unknown canonical location: {location!r}")
     if payload.get("validity_state") not in {None, "", *REGISTRY["validity_values"]}:
         raise ValueError("Unknown classification validity state.")

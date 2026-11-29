@@ -6,6 +6,7 @@ from PIL import Image
 
 from app.core.database import Database
 from app.core.scanner import scan_folder
+from normal_crop_test_support import register_successful_normal_export
 
 
 class TrainingEligibilityMediaTests(unittest.TestCase):
@@ -29,7 +30,11 @@ class TrainingEligibilityMediaTests(unittest.TestCase):
                 bbox_xyxy=[4, 4, 60, 60])
             proposal_id = int(detection["proposal_id"])
             database.save_normal_crop_choice(
-                proposal_id, "fullbody", main_tag="maid", fullbody_state="clothed")
+                proposal_id, "fullbody", main_tag="maid", fullbody_state="clothed",
+                subtags=[])
+            database.ensure_active_detection_crop(int(detection["detection_id"]))
+            database.confirm_normal_crop_human_tags(proposal_id)
+            register_successful_normal_export(database, proposal_id)
             first = database.confirm_normal_crop_classification(proposal_id)
             repeated = database.confirm_normal_crop_classification(proposal_id)
             self.assertEqual(first, repeated)

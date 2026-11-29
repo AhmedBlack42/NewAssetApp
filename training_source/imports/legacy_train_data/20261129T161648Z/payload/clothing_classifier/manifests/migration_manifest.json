@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "status": "phase5b_stratified_split_complete",
+  "class_count": 12,
+  "class_order": [
+    "bra",
+    "dress",
+    "footwear",
+    "lingerie",
+    "outerwear",
+    "pants",
+    "panty",
+    "shirt",
+    "shorts",
+    "skirt",
+    "socks",
+    "top"
+  ],
+  "previous_migration_manifest": "train_data/clothing_classifier/manifests/migration_manifest.pre_phase5b.json",
+  "old_migration_record": {
+    "status": "manual_user_population_required",
+    "source_data_untouched": "train_data/cnn_train/asset_classifier_data",
+    "class_count": 26,
+    "copied_or_relabelled_examples": 0
+  },
+  "split_manifest": "train_data/clothing_classifier/manifests/phase5b_split_manifest.json",
+  "duplicate_quarantine_manifest": "train_data/clothing_classifier/review/duplicate_quarantine/manifest.json",
+  "source_photographs_outside_active_dataset_modified": false,
+  "training_performed": false
+}

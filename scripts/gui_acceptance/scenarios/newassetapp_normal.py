@@ -46,9 +46,6 @@ def run(app, fixture, output_root: Path, resolutions, capture: bool = True):
     window.normal_assign_category.setCurrentIndex(
         window.normal_assign_category.findData("body_images"))
     window.normal_body_tag.setCurrentIndex(window.normal_body_tag.findData("boobs"))
-    window.normal_body_cum.setCheckState(Qt.CheckState.Checked)
-    window.normal_body_accessory.setCheckState(Qt.CheckState.Unchecked)
-    window.normal_body_completed.setChecked(True)
     for index in range(window.normal_subtags.count()):
         subtag = window.normal_subtags.item(index)
         subtag.setSelected(

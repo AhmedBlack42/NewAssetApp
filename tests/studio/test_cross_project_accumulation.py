@@ -9,6 +9,7 @@ from PIL import Image
 
 from app.core.database import Database
 from app.core.training_source_exporter import export_training_source_bundle
+from normal_crop_test_support import register_successful_normal_export
 from TrainingDatasetStudio.studio.config import StudioConfig
 from TrainingDatasetStudio.studio.importer import BundleImporter
 from TrainingDatasetStudio.studio.store import StudioStore
@@ -56,7 +57,10 @@ class CrossProjectAccumulationTests(unittest.TestCase):
         database.ensure_active_detection_crop(int(detection["detection_id"]))
         proposal_id = int(detection["proposal_id"])
         database.save_normal_crop_choice(
-            proposal_id, "fullbody", main_tag="clothed", fullbody_state="clothed")
+            proposal_id, "fullbody", main_tag="clothed", fullbody_state="clothed",
+            fullbody_cnn_target="clothed", corruption_cnn_target="conservative")
+        database.confirm_normal_crop_human_tags(proposal_id)
+        register_successful_normal_export(database, proposal_id)
         database.confirm_normal_crop_classification(proposal_id)
         self.assertEqual(len(database.current_training_examples(
             "unified_body_images_fullbody", task_head="fullbody")), 1)
@@ -81,16 +85,16 @@ class CrossProjectAccumulationTests(unittest.TestCase):
 
         first = self.importer.import_bundle(first_bundle["directory"])
         first_series = self._series()
-        self.assertEqual((first["accepted"], first["quarantined"]), (1, 0))
+        self.assertEqual((first["accepted"], first["quarantined"]), (2, 0))
         self.assertEqual(first_series["segments"], 1)
-        self.assertEqual(first_series["records"], 1)
+        self.assertEqual(first_series["records"], 2)
         print(f"after project one import: {first_series}", flush=True)
 
         second = self.importer.import_bundle(second_bundle["directory"])
         second_series = self._series()
-        self.assertEqual((second["accepted"], second["quarantined"]), (1, 0))
+        self.assertEqual((second["accepted"], second["quarantined"]), (2, 0))
         self.assertEqual(second_series["segments"], 1)
-        self.assertEqual(second_series["records"], 2)
+        self.assertEqual(second_series["records"], 4)
         self.assertEqual(self.store.list_training_bundles()[0]["max_bytes"], 5_000_000_000)
         print(f"after project two import: {second_series}", flush=True)
 

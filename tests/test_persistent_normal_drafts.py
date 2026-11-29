@@ -87,6 +87,132 @@ class PersistentNormalDraftTests(unittest.TestCase):
         self.assertIsNone(reloaded["normal_body_images_accessory_target"])
         self.assertTrue(reloaded["stale_due_to_revision"])
 
+    def test_source_location_inheritance_override_and_clear(self):
+        with self.db.connect() as connection:
+            source_id = int(connection.execute(
+                "SELECT source_image_id FROM asset_proposals WHERE id=?",
+                (self.proposal_id,),
+            ).fetchone()[0])
+        inherited = self.db.record_yolo_detection(
+            source_id, model_id="fixture", model_digest="fixture",
+            class_id=2, class_name="boobs", confidence=.9,
+            bbox_xyxy=[20, 20, 170, 170],
+        )
+        override = self.db.record_yolo_detection(
+            source_id, model_id="fixture", model_digest="fixture",
+            class_id=3, class_name="ass", confidence=.9,
+            bbox_xyxy=[30, 30, 160, 160],
+        )
+        inherited_id = int(inherited["proposal_id"])
+        override_id = int(override["proposal_id"])
+        self.db.confirm_source_location(source_id, "home")
+
+        self.db.save_normal_crop_choice(
+            inherited_id, "body_images", main_tag="boobs",
+            location="home", location_override=False,
+            corruption_cnn_target="conservative",
+        )
+        self.db.save_normal_crop_choice(
+            override_id, "body_images", main_tag="ass",
+            location="park", location_override=True,
+            corruption_cnn_target="conservative",
+        )
+        self.db.confirm_source_location(source_id, "beach")
+
+        records = {int(row["id"]): row for row in self.db.normal_crop_records()}
+        self.assertEqual(records[inherited_id]["effective_location_value"], "beach")
+        self.assertEqual(records[inherited_id]["location_provenance"], "professional_review_source")
+        self.assertEqual(records[override_id]["normal_location_value"], "park")
+
+        self.db.save_normal_crop_choice(
+            inherited_id, "body_images", main_tag="boobs",
+            location=None, location_override=True,
+            corruption_cnn_target="conservative",
+        )
+        records = {int(row["id"]): row for row in self.db.normal_crop_records()}
+        self.assertIsNone(records[inherited_id]["normal_location_value"])
+
+    def test_exact_source_location_propagation_matrix_across_restart(self):
+        with self.db.connect() as connection:
+            source_a = int(connection.execute(
+                "SELECT source_image_id FROM asset_proposals WHERE id=?",
+                (self.proposal_id,),
+            ).fetchone()[0])
+
+        source_b_path = Path(self.td.name) / "source-b.png"
+        Image.new("RGB", (200, 200), "blue").save(source_b_path)
+        source_b, _ = self.db.upsert_source_image({
+            "path": str(source_b_path),
+            "sha256": hashlib.sha256(source_b_path.read_bytes()).hexdigest(),
+            "width": 200,
+            "height": 200,
+            "file_size": source_b_path.stat().st_size,
+            "modified_ns": source_b_path.stat().st_mtime_ns,
+        })
+        source_b_detection = self.db.record_yolo_detection(
+            source_b, model_id="fixture", model_digest="fixture",
+            class_id=1, class_name="face", confidence=.9,
+            bbox_xyxy=[10, 10, 180, 180],
+        )
+
+        source_a_detections = []
+        for class_id, class_name in ((2, "boobs"), (3, "ass"), (4, "pussy")):
+            source_a_detections.append(self.db.record_yolo_detection(
+                source_a, model_id="fixture", model_digest="fixture",
+                class_id=class_id, class_name=class_name, confidence=.9,
+                bbox_xyxy=[10 + class_id, 10 + class_id, 180, 180],
+            ))
+        source_a_ids = [int(row["proposal_id"]) for row in source_a_detections]
+
+        self.db.confirm_source_location(source_a, "home")
+        for proposal_id in source_a_ids:
+            self.db.save_normal_crop_choice(
+                proposal_id, "body_images", main_tag="boobs",
+                location="home", location_selection_state="inherited",
+                corruption_cnn_target="conservative",
+            )
+        source_b_id = int(source_b_detection["proposal_id"])
+        self.db.save_normal_crop_choice(
+            source_b_id, "body_images", main_tag="face",
+            location=None, location_selection_state="inherited",
+            corruption_cnn_target="conservative",
+        )
+
+        before = {int(row["id"]): row for row in self.db.normal_crop_records()}
+        self.assertEqual(
+            {before[proposal_id]["effective_location_value"] for proposal_id in source_a_ids},
+            {"home"},
+        )
+        self.assertIsNone(before[source_b_id]["effective_location_value"])
+
+        self.db.save_normal_crop_choice(
+            source_a_ids[0], "body_images", main_tag="boobs",
+            location="office", location_selection_state="override",
+            corruption_cnn_target="conservative",
+        )
+        self.db.save_normal_crop_choice(
+            source_a_ids[1], "body_images", main_tag="ass",
+            location=None, location_selection_state="cleared",
+            corruption_cnn_target="conservative",
+        )
+        self.db.confirm_source_location(source_a, "class")
+
+        changed = {int(row["id"]): row for row in self.db.normal_crop_records()}
+        self.assertEqual(changed[source_a_ids[2]]["effective_location_value"], "class")
+        self.assertEqual(changed[source_a_ids[0]]["effective_location_value"], "office")
+        self.assertIsNone(changed[source_a_ids[1]]["effective_location_value"])
+        self.assertIsNone(changed[source_b_id]["effective_location_value"])
+        self.assertEqual(changed[source_a_ids[0]]["location_selection_state"], "override")
+        self.assertEqual(changed[source_a_ids[1]]["location_selection_state"], "cleared")
+
+        reopened = Database(self.db.path)
+        reopened.initialize()
+        reloaded = {int(row["id"]): row for row in reopened.normal_crop_records()}
+        self.assertEqual(reloaded[source_a_ids[2]]["effective_location_value"], "class")
+        self.assertEqual(reloaded[source_a_ids[0]]["effective_location_value"], "office")
+        self.assertIsNone(reloaded[source_a_ids[1]]["effective_location_value"])
+        self.assertIsNone(reloaded[source_b_id]["effective_location_value"])
+
     def test_discard_removes_only_the_draft(self):
         self.db.save_normal_processing_draft(
             self.proposal_id,

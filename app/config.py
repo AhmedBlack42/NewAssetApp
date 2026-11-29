@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,44 @@ class AppConfig:
     output_dir_override: Path | str | None = None
     logs_dir_override: Path | str | None = None
     database_path_override: Path | str | None = None
+
+    def validate_owned_paths(self) -> None:
+        allowed_data_dir = PROJECT_ROOT / "data"
+        allowed_database_dir = allowed_data_dir.resolve()
+        data_dir = self.data_dir.resolve()
+        database = self.database_path.resolve()
+
+        if self.data_dir_override is not None:
+            if database.parent != data_dir:
+                raise ValueError(
+                    f"NewAssetApp acceptance database must resolve inside its acceptance "
+                    f"data directory; resolved {database} under {data_dir}."
+                )
+            if database == (allowed_database_dir / "newassetapp.sqlite3"):
+                raise ValueError("NewAssetApp acceptance launch must not open the production database.")
+            return
+
+        if data_dir != allowed_database_dir:
+            raise ValueError(
+                f"NewAssetApp data directory must resolve inside {allowed_database_dir}; "
+                f"resolved {data_dir}."
+            )
+        if database.parent != allowed_database_dir:
+            raise ValueError(
+                f"NewAssetApp database must resolve inside {allowed_database_dir}; "
+                f"resolved {database}."
+            )
+
+    def startup_diagnostics(self) -> dict[str, str]:
+        self.validate_owned_paths()
+        return {
+            "application": "NewAssetApp",
+            "project_root": str(PROJECT_ROOT),
+            "python_executable": str(Path(sys.executable).resolve()),
+            "database": str(self.database_path.resolve()),
+            "data_dir": str(self.data_dir.resolve()),
+            "training_source": str((PROJECT_ROOT / "training_source").resolve()),
+        }
 
     @property
     def data_dir(self) -> Path:
